@@ -630,7 +630,6 @@ public struct ActiveWorkoutView: View {
         if RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: now) {
             WorkoutSessionService.saveContext(modelContext)
             HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
-            SoundManager.shared.playTimerFinished(enabled: preferences.soundEnabled)
             RestTimerSync.sync(session: session, preferences: preferences, now: now)
         }
     }
@@ -646,7 +645,6 @@ public struct ActiveWorkoutView: View {
 
         if !newPRs.isEmpty {
             HapticsManager.shared.prAchieved(enabled: preferences.hapticsEnabled)
-            SoundManager.shared.playPRAchieved(enabled: preferences.soundEnabled)
         } else {
             HapticsManager.shared.setCompleted(enabled: preferences.hapticsEnabled)
         }

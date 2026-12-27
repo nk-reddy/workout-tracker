@@ -158,8 +158,8 @@ public final class RoutineExercise {
 
     public var sortOrder: Int = 0
     public var targetSets: Int = 3
-    public var targetRepsMin: Int = 8
-    public var targetRepsMax: Int = 12
+    public var targetRepsMin: Int = 6
+    public var targetRepsMax: Int = 6
     public var targetWeightKg: Double?
     public var restSeconds: Int = 90
     public var notes: String = ""
@@ -174,8 +174,8 @@ public final class RoutineExercise {
         equipment: Equipment,
         sortOrder: Int = 0,
         targetSets: Int = 3,
-        targetRepsMin: Int = 8,
-        targetRepsMax: Int = 12,
+        targetRepsMin: Int = 6,
+        targetRepsMax: Int = 6,
         targetWeightKg: Double? = nil,
         restSeconds: Int = 90,
         notes: String = "",
@@ -385,8 +385,8 @@ public final class LoggedSet {
     public var setNumber: Int = 1
     public var setTypeRaw: String = SetType.working.rawValue
     public var weightKg: Double = 0
-    public var targetReps: Int = 10
-    public var actualReps: Int = 10
+    public var targetReps: Int = 6
+    public var actualReps: Int = 6
     public var isCompleted: Bool = false
     public var completedAt: Date?
     public var previousWeightKg: Double?
@@ -403,8 +403,8 @@ public final class LoggedSet {
         setNumber: Int,
         setType: SetType = .working,
         weightKg: Double = 0,
-        targetReps: Int = 10,
-        actualReps: Int = 10,
+        targetReps: Int = 6,
+        actualReps: Int = 6,
         isCompleted: Bool = false,
         completedAt: Date? = nil,
         previousWeightKg: Double? = nil,
@@ -458,7 +458,7 @@ public final class AppPreferences {
     public var defaultRestSeconds: Int = 90
     public var themeModeRaw: String = ThemeMode.dark.rawValue
     public var hapticsEnabled: Bool = true
-    public var soundEnabled: Bool = true
+    public var soundEnabled: Bool = false
     public var notificationsEnabled: Bool = true
     public var liveActivityEnabled: Bool = true
     public var keepScreenAwakeDuringWorkout: Bool = true
@@ -472,7 +472,7 @@ public final class AppPreferences {
         defaultRestSeconds: Int = 90,
         themeMode: ThemeMode = .dark,
         hapticsEnabled: Bool = true,
-        soundEnabled: Bool = true,
+        soundEnabled: Bool = false,
         notificationsEnabled: Bool = true,
         liveActivityEnabled: Bool = true,
         keepScreenAwakeDuringWorkout: Bool = true,
