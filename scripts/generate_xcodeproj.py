@@ -17,6 +17,8 @@ PROJECT_NAME = "Ironline"
 APP_BUNDLE_ID = "com.nkreddy.ironline"
 WIDGET_TARGET = "RestTimerWidget"
 WIDGET_BUNDLE_ID = f"{APP_BUNDLE_ID}.RestTimerWidget"
+UI_TEST_TARGET = "IronlineUITests"
+UI_TEST_BUNDLE_ID = f"{APP_BUNDLE_ID}.uitests"
 DEPLOYMENT_TARGET = "17.0"
 SWIFT_VERSION = "5.0"
 
@@ -71,12 +73,15 @@ def file_type_for(path: Path) -> str:
         return "wrapper.app-extension"
     if suffix == ".app":
         return "wrapper.application"
+    if suffix == ".xctest":
+        return "wrapper.cfbundle"
     return "text"
 
 
 def generate() -> None:
     app_swift = collect_swift_files(ROOT / "Ironline")
     widget_swift = collect_swift_files(ROOT / "RestTimerWidget")
+    ui_test_swift = collect_swift_files(ROOT / "IronlineUITests")
     shared_attr = ROOT / "Ironline" / "Core" / "LiveActivity" / "RestTimerAttributes.swift"
 
     if not app_swift:
@@ -99,6 +104,7 @@ def generate() -> None:
 
     app_source_refs = [add_file_ref(p.relative_to(ROOT)) for p in app_swift]
     widget_source_refs = [add_file_ref(p.relative_to(ROOT)) for p in widget_swift]
+    ui_test_source_refs = [add_file_ref(p.relative_to(ROOT)) for p in ui_test_swift]
     shared_attr_ref = add_file_ref(shared_attr.relative_to(ROOT))
 
     assets_ref = add_file_ref(app_assets.relative_to(ROOT), "folder.assetcatalog")
@@ -108,6 +114,7 @@ def generate() -> None:
 
     app_product_id = pbx_id("product:Ironline.app")
     widget_product_id = pbx_id("product:RestTimerWidget.appex")
+    ui_test_product_id = pbx_id("product:IronlineUITests.xctest")
 
     # Build files
     build_files: List[Tuple[str, str, str, str]] = []  # (id, fileRef, label, extraSettings)
@@ -137,6 +144,12 @@ def generate() -> None:
         (embed_widget_bf, widget_product_id, "RestTimerWidget.appex", "settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; ")
     )
 
+    ui_test_sources_bf: List[str] = []
+    for p, fid in zip(ui_test_swift, ui_test_source_refs):
+        bfid = pbx_id(f"bf:uitest:{p.relative_to(ROOT).as_posix()}")
+        build_files.append((bfid, fid, p.name, ""))
+        ui_test_sources_bf.append(bfid)
+
     # Groups
     groups: List[Tuple[str, str, List[str], str]] = []  # (id, name, child_ids, path_attr)
 
@@ -163,11 +176,22 @@ def generate() -> None:
     app_group_id = emit_tree_group("Ironline", app_tree, "Ironline", "Ironline")
     widget_group_id = emit_tree_group("RestTimerWidget", widget_tree, "RestTimerWidget", "RestTimerWidget")
 
+    extra_main_children = [app_group_id, widget_group_id]
+    if ui_test_swift:
+        ui_test_tree = build_group_tree(ui_test_swift, ROOT)["IronlineUITests"]
+        ui_test_group_id = emit_tree_group("IronlineUITests", ui_test_tree, "IronlineUITests", "IronlineUITests")
+        extra_main_children.append(ui_test_group_id)
+
+    product_children = [app_product_id, widget_product_id]
+    if ui_test_swift:
+        product_children.append(ui_test_product_id)
+
     products_group_id = pbx_id("group:Products")
-    groups.append((products_group_id, "Products", [app_product_id, widget_product_id], ""))
+    groups.append((products_group_id, "Products", product_children, ""))
 
     main_group_id = pbx_id("group:main")
-    groups.append((main_group_id, "", [app_group_id, widget_group_id, products_group_id], ""))
+    extra_main_children.append(products_group_id)
+    groups.append((main_group_id, "", extra_main_children, ""))
 
     # Build phases
     app_sources_phase = pbx_id("phase:app:sources")
@@ -179,12 +203,19 @@ def generate() -> None:
     widget_frameworks_phase = pbx_id("phase:widget:frameworks")
     widget_resources_phase = pbx_id("phase:widget:resources")
 
+    ui_test_sources_phase = pbx_id("phase:uitest:sources")
+    ui_test_frameworks_phase = pbx_id("phase:uitest:frameworks")
+    ui_test_resources_phase = pbx_id("phase:uitest:resources")
+
     # Targets & Dependency
     project_id = pbx_id("project:Ironline")
     app_target_id = pbx_id("target:Ironline")
     widget_target_id = pbx_id("target:RestTimerWidget")
+    ui_test_target_id = pbx_id("target:IronlineUITests")
     container_proxy_id = pbx_id("proxy:RestTimerWidget")
     target_dep_id = pbx_id("dep:app->widget")
+    ui_test_proxy_id = pbx_id("proxy:uitest->app")
+    ui_test_dep_id = pbx_id("dep:uitest->app")
 
     # Build configs
     proj_cfg_debug = pbx_id("cfg:proj:Debug")
@@ -198,6 +229,10 @@ def generate() -> None:
     widget_cfg_debug = pbx_id("cfg:widget:Debug")
     widget_cfg_release = pbx_id("cfg:widget:Release")
     widget_cfg_list = pbx_id("cfglist:widget")
+
+    ui_test_cfg_debug = pbx_id("cfg:uitest:Debug")
+    ui_test_cfg_release = pbx_id("cfg:uitest:Release")
+    ui_test_cfg_list = pbx_id("cfglist:uitest")
 
     lines: List[str] = []
     a = lines.append
@@ -224,6 +259,14 @@ def generate() -> None:
     a(f"\t\t\tremoteGlobalIDString = {widget_target_id};")
     a(f"\t\t\tremoteInfo = {WIDGET_TARGET};")
     a("\t\t};")
+    if ui_test_swift:
+        a(f"\t\t{ui_test_proxy_id} /* PBXContainerItemProxy */ = {{")
+        a("\t\t\tisa = PBXContainerItemProxy;")
+        a(f"\t\t\tcontainerPortal = {project_id} /* Project object */;")
+        a("\t\t\tproxyType = 1;")
+        a(f"\t\t\tremoteGlobalIDString = {app_target_id};")
+        a(f"\t\t\tremoteInfo = {PROJECT_NAME};")
+        a("\t\t};")
     a("/* End PBXContainerItemProxy section */")
     a("")
 
@@ -258,11 +301,19 @@ def generate() -> None:
         f'\t\t{widget_product_id} /* RestTimerWidget.appex */ = {{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; '
         f'includeInIndex = 0; path = RestTimerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; }};'
     )
+    if ui_test_swift:
+        a(
+            f'\t\t{ui_test_product_id} /* IronlineUITests.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; '
+            f'includeInIndex = 0; path = IronlineUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};'
+        )
     a("/* End PBXFileReference section */")
     a("")
 
     a("/* Begin PBXFrameworksBuildPhase section */")
-    for pid, label in [(app_frameworks_phase, "Ironline"), (widget_frameworks_phase, "RestTimerWidget")]:
+    fw_phases = [(app_frameworks_phase, "Ironline"), (widget_frameworks_phase, "RestTimerWidget")]
+    if ui_test_swift:
+        fw_phases.append((ui_test_frameworks_phase, "IronlineUITests"))
+    for pid, label in fw_phases:
         a(f"\t\t{pid} /* Frameworks ({label}) */ = {{")
         a("\t\t\tisa = PBXFrameworksBuildPhase;")
         a("\t\t\tbuildActionMask = 2147483647;")
@@ -328,6 +379,25 @@ def generate() -> None:
     a(f"\t\t\tproductReference = {widget_product_id} /* RestTimerWidget.appex */;")
     a('\t\t\tproductType = "com.apple.product-type.app-extension";')
     a("\t\t};")
+    if ui_test_swift:
+        a(f"\t\t{ui_test_target_id} /* {UI_TEST_TARGET} */ = {{")
+        a("\t\t\tisa = PBXNativeTarget;")
+        a(f"\t\t\tbuildConfigurationList = {ui_test_cfg_list} /* Build configuration list for PBXNativeTarget \"{UI_TEST_TARGET}\" */;")
+        a("\t\t\tbuildPhases = (")
+        a(f"\t\t\t\t{ui_test_sources_phase} /* Sources */,")
+        a(f"\t\t\t\t{ui_test_frameworks_phase} /* Frameworks */,")
+        a(f"\t\t\t\t{ui_test_resources_phase} /* Resources */,")
+        a("\t\t\t);")
+        a("\t\t\tbuildRules = (")
+        a("\t\t\t);")
+        a("\t\t\tdependencies = (")
+        a(f"\t\t\t\t{ui_test_dep_id} /* PBXTargetDependency */,")
+        a("\t\t\t);")
+        a(f"\t\t\tname = {UI_TEST_TARGET};")
+        a(f"\t\t\tproductName = {UI_TEST_TARGET};")
+        a(f"\t\t\tproductReference = {ui_test_product_id} /* IronlineUITests.xctest */;")
+        a('\t\t\tproductType = "com.apple.product-type.bundle.ui-testing";')
+        a("\t\t};")
     a("/* End PBXNativeTarget section */")
     a("")
 
@@ -347,6 +417,11 @@ def generate() -> None:
     a("\t\t\t\t\t\tCreatedOnToolsVersion = 16.2;")
     a("\t\t\t\t\t\tProvisioningStyle = Automatic;")
     a("\t\t\t\t\t};")
+    if ui_test_swift:
+        a(f"\t\t\t\t\t{ui_test_target_id} = {{")
+        a("\t\t\t\t\t\tCreatedOnToolsVersion = 27.3;")
+        a(f"\t\t\t\t\t\tTestTargetID = {app_target_id};")
+        a("\t\t\t\t\t};")
     a("\t\t\t\t};")
     a("\t\t\t};")
     a(f"\t\t\tbuildConfigurationList = {proj_cfg_list} /* Build configuration list for PBXProject \"{PROJECT_NAME}\" */;")
@@ -364,6 +439,8 @@ def generate() -> None:
     a("\t\t\ttargets = (")
     a(f"\t\t\t\t{app_target_id} /* {PROJECT_NAME} */,")
     a(f"\t\t\t\t{widget_target_id} /* {WIDGET_TARGET} */,")
+    if ui_test_swift:
+        a(f"\t\t\t\t{ui_test_target_id} /* {UI_TEST_TARGET} */,")
     a("\t\t\t);")
     a("\t\t};")
     a("/* End PBXProject section */")
@@ -386,6 +463,14 @@ def generate() -> None:
     a("\t\t\t);")
     a("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     a("\t\t};")
+    if ui_test_swift:
+        a(f"\t\t{ui_test_resources_phase} /* Resources */ = {{")
+        a("\t\t\tisa = PBXResourcesBuildPhase;")
+        a("\t\t\tbuildActionMask = 2147483647;")
+        a("\t\t\tfiles = (")
+        a("\t\t\t);")
+        a("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
+        a("\t\t};")
     a("/* End PBXResourcesBuildPhase section */")
     a("")
 
@@ -408,6 +493,16 @@ def generate() -> None:
     a("\t\t\t);")
     a("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
     a("\t\t};")
+    if ui_test_swift:
+        a(f"\t\t{ui_test_sources_phase} /* Sources */ = {{")
+        a("\t\t\tisa = PBXSourcesBuildPhase;")
+        a("\t\t\tbuildActionMask = 2147483647;")
+        a("\t\t\tfiles = (")
+        for bf in ui_test_sources_bf:
+            a(f"\t\t\t\t{bf},")
+        a("\t\t\t);")
+        a("\t\t\trunOnlyForDeploymentPostprocessing = 0;")
+        a("\t\t};")
     a("/* End PBXSourcesBuildPhase section */")
     a("")
 
@@ -417,6 +512,12 @@ def generate() -> None:
     a(f"\t\t\ttarget = {widget_target_id} /* {WIDGET_TARGET} */;")
     a(f"\t\t\ttargetProxy = {container_proxy_id} /* PBXContainerItemProxy */;")
     a("\t\t};")
+    if ui_test_swift:
+        a(f"\t\t{ui_test_dep_id} /* PBXTargetDependency */ = {{")
+        a("\t\t\tisa = PBXTargetDependency;")
+        a(f"\t\t\ttarget = {app_target_id} /* {PROJECT_NAME} */;")
+        a(f"\t\t\ttargetProxy = {ui_test_proxy_id} /* PBXContainerItemProxy */;")
+        a("\t\t};")
     a("/* End PBXTargetDependency section */")
     a("")
 
@@ -499,15 +600,36 @@ def generate() -> None:
         a("\t\t\t};")
         a(f"\t\t\tname = {name};")
         a("\t\t};")
+    if ui_test_swift:
+        for cfg_id, name in [(ui_test_cfg_debug, "Debug"), (ui_test_cfg_release, "Release")]:
+            a(f"\t\t{cfg_id} /* {name} */ = {{")
+            a("\t\t\tisa = XCBuildConfiguration;")
+            a("\t\t\tbuildSettings = {")
+            a("\t\t\t\tCODE_SIGN_STYLE = Automatic;")
+            a("\t\t\t\tCURRENT_PROJECT_VERSION = 2;")
+            a("\t\t\t\tGENERATE_INFOPLIST_FILE = YES;")
+            a(f"\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = {DEPLOYMENT_TARGET};")
+            a("\t\t\t\tMARKETING_VERSION = 2.0.0;")
+            a(f"\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = {UI_TEST_BUNDLE_ID};")
+            a('\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";')
+            a(f"\t\t\t\tSWIFT_VERSION = {SWIFT_VERSION};")
+            a('\t\t\t\tTARGETED_DEVICE_FAMILY = "1";')
+            a(f"\t\t\t\tTEST_TARGET_NAME = {PROJECT_NAME};")
+            a("\t\t\t};")
+            a(f"\t\t\tname = {name};")
+            a("\t\t};")
     a("/* End XCBuildConfiguration section */")
     a("")
 
     a("/* Begin XCConfigurationList section */")
-    for cl_id, label, d_id, r_id in [
+    cfg_lists = [
         (proj_cfg_list, 'PBXProject "Ironline"', proj_cfg_debug, proj_cfg_release),
         (app_cfg_list, 'PBXNativeTarget "Ironline"', app_cfg_debug, app_cfg_release),
         (widget_cfg_list, 'PBXNativeTarget "RestTimerWidget"', widget_cfg_debug, widget_cfg_release),
-    ]:
+    ]
+    if ui_test_swift:
+        cfg_lists.append((ui_test_cfg_list, 'PBXNativeTarget "IronlineUITests"', ui_test_cfg_debug, ui_test_cfg_release))
+    for cl_id, label, d_id, r_id in cfg_lists:
         a(f"\t\t{cl_id} /* Build configuration list for {label} */ = {{")
         a("\t\t\tisa = XCConfigurationList;")
         a("\t\t\tbuildConfigurations = (")
@@ -552,6 +674,24 @@ def generate() -> None:
          </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
+   <TestAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "{ui_test_target_id}"
+               BuildableName = "IronlineUITests.xctest"
+               BlueprintName = "IronlineUITests"
+               ReferencedContainer = "container:Ironline.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
+   </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"

@@ -176,6 +176,7 @@ public struct SettingsView: View {
                 Text(statusAlertMessage)
             }
         }
+        .preferredColorScheme(preferences.themeMode.colorScheme)
     }
 
     // MARK: - Sections
@@ -220,6 +221,7 @@ public struct SettingsView: View {
                     Text(mode.displayName).tag(mode)
                 }
             }
+            .accessibilityIdentifier("settings.appearance")
         } header: {
             Text("Training")
         } footer: {

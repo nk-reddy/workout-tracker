@@ -59,7 +59,7 @@ public struct RootTabView: View {
             tabRoot(
                 .routines,
                 title: "Routines",
-                systemImage: "square.stack",
+                systemImage: "list.bullet.rectangle",
                 allowsMiniBar: true
             ) {
                 RoutinesView(
@@ -173,6 +173,7 @@ public struct RootTabView: View {
                     HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                     openActiveWorkout(session)
                 }
+                .accessibilityIdentifier("workout.minibar")
                 .padding(.horizontal, IronlineTheme.spacingM)
                 .padding(.vertical, IronlineTheme.spacingS)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -195,6 +196,7 @@ public struct RootTabView: View {
                 .foregroundStyle(IronlineTheme.textPrimary)
         }
         .accessibilityLabel("Settings")
+        .accessibilityIdentifier("nav.settings")
     }
 
     // MARK: - Actions

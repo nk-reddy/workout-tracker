@@ -341,6 +341,7 @@ public struct WorkoutSummaryView: View {
             PrimaryActionButton("Save & Done", icon: "checkmark") {
                 saveAndDone()
             }
+            .accessibilityIdentifier("summary.saveDone")
 
             Button {
                 HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
