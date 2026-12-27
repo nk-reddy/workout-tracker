@@ -197,14 +197,21 @@ public struct WorkoutDetailView: View {
 
     // MARK: - Borderless 4-Stat Summary Row
 
+    private var volumeSummaryValue: String {
+        if session.totalVolumeKg > 0 {
+            return UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true)
+        } else if session.completedSetCount > 0 {
+            return "Bodyweight"
+        } else {
+            return "No load"
+        }
+    }
+
     private var summaryStatsRow: some View {
         let _ = refreshToken
         return HStack(spacing: IronlineTheme.spacingS) {
             statCell(label: "Duration", value: UnitConverter.formatDuration(session.durationSeconds()))
-            statCell(
-                label: "Volume",
-                value: UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true)
-            )
+            statCell(label: "Volume", value: volumeSummaryValue)
             statCell(label: "Sets", value: "\(session.completedSetCount)")
             statCell(label: "Reps", value: "\(session.totalReps)")
         }

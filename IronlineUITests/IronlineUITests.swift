@@ -31,6 +31,9 @@ final class IronlineUITests: XCTestCase {
 
     func testLaunchAndThreeTabNavigation() {
         XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workout.routine.Push"].waitForExistence(timeout: 5), "Push should be visible in routine list")
+        XCTAssertTrue(app.buttons["workout.routine.Pull"].waitForExistence(timeout: 5), "Pull should be visible in routine list")
+        XCTAssertTrue(app.buttons["workout.routine.Legs"].waitForExistence(timeout: 5), "Legs should be visible in routine list")
         capture("01_Workout_Home_Dark")
 
         let routinesTab = app.tabBars.buttons["Routines"]
@@ -69,6 +72,11 @@ final class IronlineUITests: XCTestCase {
         startPushWorkout()
         capture("06_Active_Workout_Idle_Timer")
 
+        // Verify empty workout save guard warns when 0 sets are completed
+        app.buttons["active.finish"].tap()
+        XCTAssertTrue(app.alerts["No Sets Completed"].waitForExistence(timeout: 3), "Should warn before saving empty workout")
+        app.alerts["No Sets Completed"].buttons["Keep Training"].tap()
+
         // Enter weight & reps on Set 1
         let weightField = app.textFields["set.weight.1"].firstMatch
         if weightField.waitForExistence(timeout: 3) {
@@ -76,10 +84,16 @@ final class IronlineUITests: XCTestCase {
             weightField.typeText("185")
         }
 
-        // Complete Set 1 — must automatically start shared rest timer
+        // Complete Set 1, verify state toggles to "Mark set incomplete", uncheck, then re-complete
         let set1Check = app.buttons["set.complete.0.1"].firstMatch
         XCTAssertTrue(set1Check.waitForExistence(timeout: 5), "First set checkmark should exist")
+        XCTAssertEqual(set1Check.label, "Complete set")
         set1Check.tap()
+        XCTAssertEqual(set1Check.label, "Mark set incomplete")
+        set1Check.tap()
+        XCTAssertEqual(set1Check.label, "Complete set")
+        set1Check.tap()
+        XCTAssertEqual(set1Check.label, "Mark set incomplete")
 
         let countdown = app.buttons["timer.countdown"].firstMatch
         XCTAssertTrue(countdown.waitForExistence(timeout: 5), "Rest timer should auto-start after completing a working set")
@@ -111,9 +125,12 @@ final class IronlineUITests: XCTestCase {
         XCTAssertTrue(countdown.waitForExistence(timeout: 3), "Manual start should start the rest timer")
         app.buttons["timer.skip"].tap()
 
-        // Minimize workout and verify mini-bar appears on Routines & History (and Resume on Workout)
+        // Minimize workout and verify all routines stay visible in order on Workout tab
         app.buttons["active.minimize"].tap()
         XCTAssertTrue(app.buttons["workout.resumeActive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workout.routine.Push"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["workout.routine.Pull"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["workout.routine.Legs"].waitForExistence(timeout: 3))
         capture("09_Workout_Home_Active_Resume")
 
         app.tabBars.buttons["Routines"].tap()

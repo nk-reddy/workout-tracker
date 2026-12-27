@@ -223,7 +223,7 @@ public struct RoutinesView: View {
                     HStack(spacing: IronlineTheme.spacingS) {
                         Image(systemName: "plus.circle")
                             .foregroundStyle(IronlineTheme.accent)
-                        Text("Add routine days")
+                        Text("Add routines")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(IronlineTheme.textSecondary)
                     }
@@ -287,11 +287,12 @@ public struct RoutinesView: View {
 
     private func rotationDayRow(_ day: WorkoutDay, position: Int, isUpNext: Bool) -> some View {
         let exerciseCount = day.routineExercises.count
+        let exerciseLabel = exerciseCount == 1 ? "exercise" : "exercises"
         let setCount = day.routineExercises.reduce(0) { $0 + $1.targetSets }
         let setLabel = setCount == 1 ? "set" : "sets"
         let subtitle = isUpNext
-            ? "Up next · \(exerciseCount) ex · \(setCount) \(setLabel)"
-            : "\(exerciseCount) ex · \(setCount) \(setLabel)"
+            ? "Up next · \(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
+            : "\(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
 
         return HStack(spacing: IronlineTheme.spacingM) {
             Text("\(position)")
@@ -349,8 +350,10 @@ public struct RoutinesView: View {
     }
 
     private func otherSplitRow(_ split: WorkoutSplit) -> some View {
-        let dayCount = split.days.count
+        let routineCount = split.days.count
         let exerciseCount = split.days.reduce(0) { $0 + $1.routineExercises.count }
+        let routineLabel = routineCount == 1 ? "routine" : "routines"
+        let exerciseLabel = exerciseCount == 1 ? "exercise" : "exercises"
 
         return NavigationLink {
             SplitDetailView(split: split, onStartWorkout: onStartWorkout)
@@ -361,7 +364,7 @@ public struct RoutinesView: View {
                     .foregroundStyle(IronlineTheme.textPrimary)
                     .lineLimit(1)
 
-                Text("\(dayCount) \(dayCount == 1 ? "day" : "days") · \(exerciseCount) ex")
+                Text("\(routineCount) \(routineLabel) · \(exerciseCount) \(exerciseLabel)")
                     .font(.caption)
                     .foregroundStyle(IronlineTheme.textSecondary)
             }

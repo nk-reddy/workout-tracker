@@ -78,6 +78,7 @@ public struct ExerciseLogCard: View {
                 ForEach(sortedSets, id: \.id) { loggedSet in
                     LoggedSetRow(
                         loggedSet: loggedSet,
+                        equipment: exercise.equipment,
                         workingSetIndex: workingSetOrdinal(for: loggedSet),
                         preferences: preferences,
                         canDelete: exercise.sets.count > 1,
@@ -332,6 +333,7 @@ public struct ExerciseLogCard: View {
 
 private struct LoggedSetRow: View {
     let loggedSet: LoggedSet
+    let equipment: Equipment
     let workingSetIndex: Int
     let preferences: AppPreferences
     let canDelete: Bool
@@ -350,7 +352,7 @@ private struct LoggedSetRow: View {
     @State private var dragOffset: CGFloat = 0
 
     private var hasPrevious: Bool {
-        loggedSet.previousWeightKg != nil || loggedSet.previousReps != nil
+        loggedSet.previousWeightKg != nil && loggedSet.previousReps != nil
     }
 
     private var isWeightFocused: Bool {
@@ -575,25 +577,25 @@ private struct LoggedSetRow: View {
             .accessibilityLabel("Reps completed")
             .accessibilityIdentifier("set.reps.\(workingSetIndex)")
 
-            // Completion check (44x44 ergonomic target; Muted Sage when completed)
+            // Completion check (44x44 ergonomic target; Copper fill when completed, clear circle when incomplete)
             Button {
                 flushPendingEdits(save: false)
                 onToggleComplete()
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(loggedSet.isCompleted ? IronlineTheme.success : Color.clear)
-                        .frame(width: 30, height: 30)
-                        .overlay {
-                            if !loggedSet.isCompleted {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(IronlineTheme.borderStrong, lineWidth: 1)
-                            }
-                        }
+                    if loggedSet.isCompleted {
+                        Circle()
+                            .fill(IronlineTheme.accentFill)
+                            .frame(width: 28, height: 28)
 
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(loggedSet.isCompleted ? Color.white : IronlineTheme.textTertiary.opacity(0.45))
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(IronlineTheme.accentInk)
+                    } else {
+                        Circle()
+                            .strokeBorder(IronlineTheme.borderStrong, lineWidth: 1.5)
+                            .frame(width: 28, height: 28)
+                    }
                 }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -604,6 +606,10 @@ private struct LoggedSetRow: View {
             .accessibilityIdentifier("set.complete.\(loggedSet.sessionExercise?.sortOrder ?? 0).\(loggedSet.setNumber)")
         }
         .padding(.horizontal, IronlineTheme.spacingS)
+        .background(
+            isHighlighted ? IronlineTheme.accentSoft.opacity(0.35) : Color.clear,
+            in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+        )
         .overlay(alignment: .leading) {
             if isHighlighted {
                 Capsule(style: .continuous)
@@ -648,17 +654,14 @@ private struct LoggedSetRow: View {
     }
 
     private var previousLabel: String {
-        if let prevKg = loggedSet.previousWeightKg, let prevReps = loggedSet.previousReps {
-            if prevKg <= 0 {
-                return "BW × \(prevReps)"
-            }
-            let formatted = UnitConverter.formatWeight(prevKg, unit: preferences.weightUnit, includeUnit: false)
-            return "\(formatted) × \(prevReps)"
+        guard let prevKg = loggedSet.previousWeightKg, let prevReps = loggedSet.previousReps else {
+            return "—"
         }
-        if loggedSet.targetReps > 0 {
-            return "Target \(loggedSet.targetReps)"
+        if prevKg <= 0 {
+            return equipment == .bodyweight ? "BW × \(prevReps)" : "0 × \(prevReps)"
         }
-        return "—"
+        let formatted = UnitConverter.formatWeight(prevKg, unit: preferences.weightUnit, includeUnit: false)
+        return "\(formatted) × \(prevReps)"
     }
 
     private var swipeToDeleteGesture: some Gesture {
