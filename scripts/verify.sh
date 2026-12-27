@@ -66,3 +66,19 @@ plutil -lint RestTimerWidget/Info.plist
 plutil -lint Ironline.xcodeproj/project.pbxproj
 plutil -lint Ironline.xcodeproj/xcshareddata/xcschemes/Ironline.xcscheme || xmllint --noout Ironline.xcodeproj/xcshareddata/xcschemes/Ironline.xcscheme
 echo "All plist & Xcode project validations PASSED"
+
+if [[ "${1:-}" == "--with-ui-tests" ]]; then
+  echo ""
+  echo "=== 6. Running IronlineUITests on iOS Simulator ==="
+  SIM_ID="${SIMULATOR_ID:-52E0ED2E-6F6B-4B7E-9EA6-160E86535F52}"
+  RESULT_BUNDLE="/tmp/ironline_ui_tests.xcresult"
+  rm -rf "$RESULT_BUNDLE"
+  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
+    -project Ironline.xcodeproj \
+    -scheme Ironline \
+    -destination "platform=iOS Simulator,id=$SIM_ID" \
+    -derivedDataPath /tmp/ironline_ui_dd \
+    -resultBundlePath "$RESULT_BUNDLE" \
+    CODE_SIGNING_ALLOWED=NO
+  echo "IronlineUITests PASSED — result bundle: $RESULT_BUNDLE"
+fi

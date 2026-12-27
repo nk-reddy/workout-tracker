@@ -150,6 +150,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Rest timer \(UnitConverter.formatCountdown(duration)). Tap to adjust.")
+            .accessibilityIdentifier("timer.idleLabel")
 
             Spacer()
 
@@ -167,6 +168,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Start \(duration) second rest timer")
+            .accessibilityIdentifier("timer.start")
         }
     }
 
@@ -193,6 +195,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open rest timer, \(UnitConverter.formatCountdown(snapshot.remainingSeconds)) remaining")
+            .accessibilityIdentifier("timer.countdown")
 
             Spacer(minLength: 4)
 
@@ -207,6 +210,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Subtract 15 seconds")
+            .accessibilityIdentifier("timer.minus15")
 
             Button {
                 adjust(by: 15, now: now)
@@ -219,6 +223,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add 15 seconds")
+            .accessibilityIdentifier("timer.plus15")
 
             Button {
                 togglePauseResume(status: snapshot.status, now: now)
@@ -231,6 +236,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isRunning ? "Pause rest timer" : "Resume rest timer")
+            .accessibilityIdentifier("timer.pauseResume")
 
             Button {
                 skip(now: now)
@@ -243,6 +249,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Skip rest timer")
+            .accessibilityIdentifier("timer.skip")
         }
     }
 
@@ -281,6 +288,7 @@ public struct RestTimerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss rest complete notice")
+            .accessibilityIdentifier("timer.done")
         }
     }
 

@@ -174,6 +174,7 @@ public struct RoutinesView: View {
                 }
                 .tint(IronlineTheme.accent)
                 .accessibilityLabel("Create new workout split")
+                .accessibilityIdentifier("routines.createSplit")
             }
         }
         .sheet(isPresented: $showingCreateSplitSheet) {

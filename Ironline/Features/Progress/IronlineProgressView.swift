@@ -168,9 +168,9 @@ public struct IronlineProgressView: View {
                 )
                 summaryDivider
                 summaryMetric(
-                    label: "PRs",
-                    value: "\(totalPRCount)",
-                    tint: totalPRCount > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary
+                    label: "Records",
+                    value: "\(prSummaries.count)",
+                    tint: prSummaries.isEmpty ? IronlineTheme.textPrimary : IronlineTheme.accent
                 )
             }
             .padding(.horizontal, IronlineTheme.spacingL)
@@ -307,7 +307,8 @@ public struct IronlineProgressView: View {
                     Chart(muscleVolumes.prefix(8)) { item in
                         BarMark(
                             x: .value("Sets", item.totalSets),
-                            y: .value("Muscle", item.muscleGroup.shortName)
+                            y: .value("Muscle", item.muscleGroup.shortName),
+                            height: .fixed(22)
                         )
                         .foregroundStyle(IronlineTheme.accentFill)
                         .cornerRadius(4)

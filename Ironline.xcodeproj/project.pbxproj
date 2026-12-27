@@ -45,6 +45,7 @@
 		DC616F15ACB347588F32F779 /* RestTimerWidgetBundle.swift */ = {isa = PBXBuildFile; fileRef = BB0168C7F4F02B35FD1A0241 /* RestTimerWidgetBundle.swift */; };
 		49C356CFC9B5B0D1F9BCF70B /* RestTimerAttributes.swift */ = {isa = PBXBuildFile; fileRef = A78A11F741D0D644154FEB73 /* RestTimerAttributes.swift */; };
 		A5168F66D61B2607704B5745 /* RestTimerWidget.appex */ = {isa = PBXBuildFile; fileRef = CE997B9FC4295F4E85C5402F /* RestTimerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8C1160DF82C78B6B76F1970C /* IronlineUITests.swift */ = {isa = PBXBuildFile; fileRef = C48912A9FAB03D4483D432AB /* IronlineUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -54,6 +55,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = C9A08802050B20B435391FEB;
 			remoteInfo = RestTimerWidget;
+		};
+		78A7136BC67B0D6BA658DAFA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2EF9377DA1A63AACF94774D2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 88B9C84BDDB92500E548F22C;
+			remoteInfo = Ironline;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -108,11 +116,13 @@
 		EF2E171CD047C8F40B5E4535 /* Ironline.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ironline.entitlements; sourceTree = "<group>"; };
 		D2CD77C992C0F7FE65481E1D /* LiveActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityService.swift; sourceTree = "<group>"; };
 		08E922C1C44E714F666B264F /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		C48912A9FAB03D4483D432AB /* IronlineUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IronlineUITests.swift; sourceTree = "<group>"; };
 		C5DF8D8AED2AC24B74D76D74 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		60741DED7408804DCF039700 /* RestTimerLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerLiveActivity.swift; sourceTree = "<group>"; };
 		BB0168C7F4F02B35FD1A0241 /* RestTimerWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerWidgetBundle.swift; sourceTree = "<group>"; };
 		2400DABD85972DD8A83DDC9D /* Ironline.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ironline.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CE997B9FC4295F4E85C5402F /* RestTimerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RestTimerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		9C14EFD1DFEE42302D3D15D9 /* IronlineUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IronlineUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +134,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C86C06E737A2123D76E2FABB /* Frameworks (RestTimerWidget) */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4CC28E8063397C3277FB7B0E /* Frameworks (IronlineUITests) */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -290,11 +307,20 @@
 			path = RestTimerWidget;
 			sourceTree = "<group>";
 		};
+		7F74E6F0EDFCE90BE7BBF91B /* IronlineUITests */ = {
+			isa = PBXGroup;
+			children = (
+				C48912A9FAB03D4483D432AB,
+			);
+			path = IronlineUITests;
+			sourceTree = "<group>";
+		};
 		5151B46607EBC8890D8DFCC2 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				2400DABD85972DD8A83DDC9D,
 				CE997B9FC4295F4E85C5402F,
+				9C14EFD1DFEE42302D3D15D9,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -304,6 +330,7 @@
 			children = (
 				D0AB169322D80CC00672A41D,
 				6DE0ECE93168A2936C85FB83,
+				7F74E6F0EDFCE90BE7BBF91B,
 				5151B46607EBC8890D8DFCC2,
 			);
 			sourceTree = "<group>";
@@ -347,6 +374,24 @@
 			productReference = CE997B9FC4295F4E85C5402F /* RestTimerWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		339EE51E064A4B94237A9F2F /* IronlineUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C690BE3650202EB4B0D17FA /* Build configuration list for PBXNativeTarget "IronlineUITests" */;
+			buildPhases = (
+				396387BF1E063AF9DAEAED11 /* Sources */,
+				4CC28E8063397C3277FB7B0E /* Frameworks */,
+				D6E83E063B4FEAF2000CE7E0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				72C7573A7EA629002B8C6D59 /* PBXTargetDependency */,
+			);
+			name = IronlineUITests;
+			productName = IronlineUITests;
+			productReference = 9C14EFD1DFEE42302D3D15D9 /* IronlineUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -365,6 +410,10 @@
 						CreatedOnToolsVersion = 16.2;
 						ProvisioningStyle = Automatic;
 					};
+					339EE51E064A4B94237A9F2F = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 88B9C84BDDB92500E548F22C;
+					};
 				};
 			};
 			buildConfigurationList = B0D3B7D22269663DD77FCD84 /* Build configuration list for PBXProject "Ironline" */;
@@ -382,6 +431,7 @@
 			targets = (
 				88B9C84BDDB92500E548F22C /* Ironline */,
 				C9A08802050B20B435391FEB /* RestTimerWidget */,
+				339EE51E064A4B94237A9F2F /* IronlineUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -396,6 +446,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A0AD9CEC41780F670929E69C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D6E83E063B4FEAF2000CE7E0 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -455,6 +512,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		396387BF1E063AF9DAEAED11 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8C1160DF82C78B6B76F1970C,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -462,6 +527,11 @@
 			isa = PBXTargetDependency;
 			target = C9A08802050B20B435391FEB /* RestTimerWidget */;
 			targetProxy = 20AFBB8F660769D477F5785F /* PBXContainerItemProxy */;
+		};
+		72C7573A7EA629002B8C6D59 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 88B9C84BDDB92500E548F22C /* Ironline */;
+			targetProxy = 78A7136BC67B0D6BA658DAFA /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -586,6 +656,38 @@
 			};
 			name = Release;
 		};
+		5515922861AA5F15A8B0A911 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nkreddy.ironline.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1";
+				TEST_TARGET_NAME = Ironline;
+			};
+			name = Debug;
+		};
+		BAA60CA66E8ACD183EC7AF1B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.nkreddy.ironline.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1";
+				TEST_TARGET_NAME = Ironline;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -612,6 +714,15 @@
 			buildConfigurations = (
 				28D84A730E4B4D8D7388922C /* Debug */,
 				9751983A8C4272365709CF59 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0C690BE3650202EB4B0D17FA /* Build configuration list for PBXNativeTarget "IronlineUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5515922861AA5F15A8B0A911 /* Debug */,
+				BAA60CA66E8ACD183EC7AF1B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
