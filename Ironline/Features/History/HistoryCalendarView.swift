@@ -27,6 +27,24 @@ public struct HistoryCalendarView: View {
         _selectedDate = State(initialValue: today)
     }
 
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMMM yyyy"
+        return formatter
+    }()
+
+    private static let selectedDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE, MMM d"
+        return formatter
+    }()
+
+    private static let accessibilityDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        return formatter
+    }()
+
     private var workoutDayKeys: Set<DateComponents> {
         AnalyticsEngine.workoutDayKeys(from: sessions, calendar: calendar)
     }
@@ -42,10 +60,10 @@ public struct HistoryCalendarView: View {
     }
 
     private var monthTitle: String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: displayedMonth)
+        if Self.monthFormatter.calendar != calendar {
+            Self.monthFormatter.calendar = calendar
+        }
+        return Self.monthFormatter.string(from: displayedMonth)
     }
 
     private var weekdaySymbols: [String] {
@@ -101,10 +119,10 @@ public struct HistoryCalendarView: View {
         } else if calendar.isDateInYesterday(selectedDate) {
             return "Yesterday"
         }
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.dateFormat = "EEEE, MMM d"
-        return formatter.string(from: selectedDate)
+        if Self.selectedDayFormatter.calendar != calendar {
+            Self.selectedDayFormatter.calendar = calendar
+        }
+        return Self.selectedDayFormatter.string(from: selectedDate)
     }
 
     private var isDisplayingCurrentMonth: Bool {
@@ -193,10 +211,17 @@ public struct HistoryCalendarView: View {
             }
 
             // Days grid — calm history markers (Burnished Copper dots on trained dates only)
+            let dayKeys = workoutDayKeys
+            let countsByDay = sessionCountsByDay
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
                 ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, date in
                     if let date {
-                        dayCell(for: date)
+                        let key = calendar.dateComponents([.year, .month, .day], from: date)
+                        dayCell(
+                            for: date,
+                            hasWorkout: dayKeys.contains(key),
+                            count: countsByDay[key] ?? 0
+                        )
                     } else {
                         Color.clear
                             .frame(height: 44)
@@ -206,10 +231,7 @@ public struct HistoryCalendarView: View {
         }
     }
 
-    private func dayCell(for date: Date) -> some View {
-        let key = calendar.dateComponents([.year, .month, .day], from: date)
-        let hasWorkout = workoutDayKeys.contains(key)
-        let count = sessionCountsByDay[key] ?? 0
+    private func dayCell(for date: Date, hasWorkout: Bool, count: Int) -> some View {
         let isSelected = calendar.isDate(date, inSameDayAs: selectedDate)
         let isToday = calendar.isDateInToday(date)
         let dayNumber = calendar.component(.day, from: date)
@@ -226,13 +248,24 @@ public struct HistoryCalendarView: View {
                             ? IronlineTheme.accentInk
                             : (isToday ? IronlineTheme.accent : (hasWorkout ? IronlineTheme.textPrimary : IronlineTheme.textSecondary))
                     )
+                    .frame(width: 34, height: 34)
+                    .background {
+                        Circle()
+                            .fill(isSelected ? IronlineTheme.accentFill : Color.clear)
+                            .overlay {
+                                if isToday && !isSelected {
+                                    Circle()
+                                        .strokeBorder(IronlineTheme.accent.opacity(0.45), lineWidth: 1)
+                                }
+                            }
+                    }
 
                 HStack(spacing: 2.5) {
                     if hasWorkout {
                         let dotCount = min(count, 3)
                         ForEach(0..<dotCount, id: \.self) { _ in
                             Circle()
-                                .fill(isSelected ? IronlineTheme.accentInk : IronlineTheme.accentFill)
+                                .fill(IronlineTheme.accentFill)
                                 .frame(width: 4, height: 4)
                         }
                     } else {
@@ -243,17 +276,6 @@ public struct HistoryCalendarView: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                Circle()
-                    .fill(isSelected ? IronlineTheme.accentFill : Color.clear)
-                    .overlay {
-                        if isToday && !isSelected {
-                            Circle()
-                                .strokeBorder(IronlineTheme.accent.opacity(0.45), lineWidth: 1)
-                        }
-                    }
-                    .frame(width: 40, height: 40)
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -318,9 +340,7 @@ public struct HistoryCalendarView: View {
     }
 
     private func accessibilityLabel(for date: Date, count: Int) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        let dateString = formatter.string(from: date)
+        let dateString = Self.accessibilityDateFormatter.string(from: date)
         if count > 0 {
             return "\(dateString), \(count) completed \(count == 1 ? "workout" : "workouts")"
         }

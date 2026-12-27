@@ -19,6 +19,7 @@ public struct ExerciseLogCard: View {
     public let onReorder: () -> Void
     public let onRequestRemove: () -> Void
     public let onSetCompleted: (_ exercise: SessionExercise, _ set: LoggedSet, _ newPRs: [PRType]) -> Void
+    public let onSetUnchecked: ((_ exercise: SessionExercise, _ set: LoggedSet) -> Void)?
 
     @Environment(\.modelContext) private var modelContext
 
@@ -36,7 +37,8 @@ public struct ExerciseLogCard: View {
         onSubstitute: @escaping () -> Void,
         onReorder: @escaping () -> Void,
         onRequestRemove: @escaping () -> Void,
-        onSetCompleted: @escaping (_ exercise: SessionExercise, _ set: LoggedSet, _ newPRs: [PRType]) -> Void
+        onSetCompleted: @escaping (_ exercise: SessionExercise, _ set: LoggedSet, _ newPRs: [PRType]) -> Void,
+        onSetUnchecked: ((_ exercise: SessionExercise, _ set: LoggedSet) -> Void)? = nil
     ) {
         self.exercise = exercise
         self.session = session
@@ -48,6 +50,7 @@ public struct ExerciseLogCard: View {
         self.onReorder = onReorder
         self.onRequestRemove = onRequestRemove
         self.onSetCompleted = onSetCompleted
+        self.onSetUnchecked = onSetUnchecked
     }
 
     private var sortedSets: [LoggedSet] {
@@ -82,6 +85,7 @@ public struct ExerciseLogCard: View {
                         workingSetIndex: workingSetOrdinal(for: loggedSet),
                         preferences: preferences,
                         canDelete: exercise.sets.count > 1,
+                        canApplyWeightToRemaining: sortedSets.contains(where: { $0.setNumber > loggedSet.setNumber && !$0.isCompleted }),
                         isNextUp: loggedSet.id == highlightedSetID,
                         focusedField: focusedField,
                         onToggleComplete: {
@@ -92,6 +96,9 @@ public struct ExerciseLogCard: View {
                         },
                         onDuplicate: {
                             handleDuplicateSet(loggedSet)
+                        },
+                        onApplyWeightToRemaining: {
+                            handleApplyWeightToRemaining(from: loggedSet)
                         }
                     )
                 }
@@ -305,7 +312,17 @@ public struct ExerciseLogCard: View {
             onSetCompleted(exercise, loggedSet, result.newPRs)
         } else {
             HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+            onSetUnchecked?(exercise, loggedSet)
         }
+    }
+
+    private func handleApplyWeightToRemaining(from sourceSet: LoggedSet) {
+        guard !sourceSet.isDeleted && sourceSet.modelContext != nil else { return }
+        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+        for set in sortedSets where set.setNumber > sourceSet.setNumber && !set.isCompleted && !set.isDeleted {
+            set.weightKg = sourceSet.weightKg
+        }
+        WorkoutSessionService.saveContext(modelContext)
     }
 
     private func handleDeleteSet(_ loggedSet: LoggedSet) {
@@ -337,18 +354,24 @@ private struct LoggedSetRow: View {
     let workingSetIndex: Int
     let preferences: AppPreferences
     let canDelete: Bool
+    let canApplyWeightToRemaining: Bool
     let isNextUp: Bool
     var focusedField: FocusState<ActiveFieldFocus?>.Binding
     let onToggleComplete: () -> Void
     let onDelete: () -> Void
     let onDuplicate: () -> Void
+    let onApplyWeightToRemaining: () -> Void
 
     @Environment(\.modelContext) private var modelContext
 
     @State private var weightText: String = ""
     @State private var repsText: String = ""
+    @State private var lastSyncedWeightText: String = ""
+    @State private var lastSyncedRepsText: String = ""
     @State private var isEditingWeight = false
     @State private var isEditingReps = false
+    @State private var didEditWeight = false
+    @State private var didEditReps = false
     @State private var dragOffset: CGFloat = 0
 
     private var hasPrevious: Bool {
@@ -410,18 +433,31 @@ private struct LoggedSetRow: View {
             let isNowWeight = newFocus == .weight(loggedSet.id)
             let wasReps = oldFocus == .reps(loggedSet.id)
             let isNowReps = newFocus == .reps(loggedSet.id)
+            if isNowWeight && !wasWeight {
+                didEditWeight = false
+            }
+            if isNowReps && !wasReps {
+                didEditReps = false
+            }
             isEditingWeight = isNowWeight
             isEditingReps = isNowReps
             if wasWeight && !isNowWeight {
-                commitWeight(save: true)
+                if didEditWeight {
+                    commitWeight(save: true)
+                }
+                didEditWeight = false
                 syncWeightText()
             }
             if wasReps && !isNowReps {
-                commitReps(save: true)
+                if didEditReps {
+                    commitReps(save: true)
+                }
+                didEditReps = false
                 syncRepsText()
             }
         }
         .onChange(of: loggedSet.weightKg) { _, newKg in
+            guard !loggedSet.isDeleted else { return }
             let currentDisplay = UnitConverter.displayWeight(newKg, in: preferences.weightUnit)
             let cleaned = weightText.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespacesAndNewlines)
             let typedDisplay = cleaned.isEmpty ? 0 : (Double(cleaned) ?? -1)
@@ -430,6 +466,7 @@ private struct LoggedSetRow: View {
             }
         }
         .onChange(of: loggedSet.actualReps) { _, newReps in
+            guard !loggedSet.isDeleted else { return }
             let cleaned = repsText.trimmingCharacters(in: .whitespacesAndNewlines)
             let typedReps = cleaned.isEmpty ? 0 : (Int(cleaned) ?? -1)
             if !isEditingReps || newReps != typedReps {
@@ -437,18 +474,29 @@ private struct LoggedSetRow: View {
             }
         }
         .onChange(of: preferences.weightUnitRaw) { _, _ in
+            guard !loggedSet.isDeleted else { return }
             syncWeightText()
         }
         .contextMenu {
             Menu("Set Type") {
                 ForEach(SetType.allCases) { type in
                     Button {
+                        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
                         HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
                         loggedSet.setType = type
                         WorkoutSessionService.saveContext(modelContext)
                     } label: {
                         Label(type.rawValue, systemImage: loggedSet.setType == type ? "checkmark" : "circle")
                     }
+                }
+            }
+
+            if canApplyWeightToRemaining {
+                Button {
+                    flushPendingEdits(save: false)
+                    onApplyWeightToRemaining()
+                } label: {
+                    Label("Apply weight to remaining", systemImage: "arrow.down.to.line")
                 }
             }
 
@@ -479,20 +527,31 @@ private struct LoggedSetRow: View {
 
     private var rowContent: some View {
         let isHighlighted = isNextUp && !loggedSet.isCompleted
-        let completedOpacity: Double = loggedSet.isCompleted ? 0.6 : 1.0
+        let weightPlaceholder = equipment == .bodyweight ? "BW" : "0"
 
         return HStack(spacing: 8) {
-            // Set badge (tap to cycle Working -> Warm-up -> Drop -> Failure)
-            Button {
-                cycleSetType()
+            // Set badge (native menu for direct 1-tap set type selection)
+            Menu {
+                ForEach(SetType.allCases) { type in
+                    Button {
+                        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
+                        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                        loggedSet.setType = type
+                        WorkoutSessionService.saveContext(modelContext)
+                    } label: {
+                        if loggedSet.setType == type {
+                            Label(type.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(type.rawValue)
+                        }
+                    }
+                }
             } label: {
                 setBadgeView
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .opacity(completedOpacity)
-            .accessibilityLabel("Set type \(loggedSet.setType.rawValue). Tap to cycle.")
+            .accessibilityLabel("Set type \(loggedSet.setType.rawValue). Tap to change.")
 
             // Prev performance (tap to copy previous weight & reps into current row)
             Button {
@@ -500,7 +559,7 @@ private struct LoggedSetRow: View {
             } label: {
                 Text(previousLabel)
                     .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(hasPrevious ? IronlineTheme.textSecondary : IronlineTheme.textTertiary.opacity(0.65))
+                    .foregroundStyle(hasPrevious ? IronlineTheme.textSecondary : IronlineTheme.textTertiary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -508,14 +567,13 @@ private struct LoggedSetRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!hasPrevious)
-            .opacity(completedOpacity)
             .accessibilityLabel(hasPrevious ? "Previous \(previousLabel). Tap to copy." : previousLabel)
 
             // Weight inline input (74pt, borderless tinted, Copper ring only on focus)
             TextField(
                 "",
                 text: $weightText,
-                prompt: Text("0").foregroundStyle(IronlineTheme.textTertiary.opacity(0.65))
+                prompt: Text(weightPlaceholder).foregroundStyle(IronlineTheme.textTertiary)
             )
             #if os(iOS)
             .keyboardType(.decimalPad)
@@ -534,10 +592,14 @@ private struct LoggedSetRow: View {
                         .strokeBorder(IronlineTheme.accent, lineWidth: 1.5)
                 }
             }
-            .opacity(completedOpacity)
             .focused(focusedField, equals: .weight(loggedSet.id))
             .onChange(of: weightText) { _, newVal in
-                if isEditingWeight {
+                guard isEditingWeight, newVal != lastSyncedWeightText else { return }
+                didEditWeight = true
+                let cleaned = newVal
+                    .replacingOccurrences(of: ",", with: ".")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty {
                     commitWeight(raw: newVal, save: false)
                 }
             }
@@ -548,7 +610,7 @@ private struct LoggedSetRow: View {
             TextField(
                 "",
                 text: $repsText,
-                prompt: Text("0").foregroundStyle(IronlineTheme.textTertiary.opacity(0.65))
+                prompt: Text("0").foregroundStyle(IronlineTheme.textTertiary)
             )
             #if os(iOS)
             .keyboardType(.numberPad)
@@ -567,10 +629,12 @@ private struct LoggedSetRow: View {
                         .strokeBorder(IronlineTheme.accent, lineWidth: 1.5)
                 }
             }
-            .opacity(completedOpacity)
             .focused(focusedField, equals: .reps(loggedSet.id))
             .onChange(of: repsText) { _, newVal in
-                if isEditingReps {
+                guard isEditingReps, newVal != lastSyncedRepsText else { return }
+                didEditReps = true
+                let cleaned = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty {
                     commitReps(raw: newVal, save: false)
                 }
             }
@@ -681,49 +745,59 @@ private struct LoggedSetRow: View {
             }
     }
 
-    private func cycleSetType() {
-        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-        let order: [SetType] = [.working, .warmup, .dropSet, .failure]
-        if let idx = order.firstIndex(of: loggedSet.setType) {
-            loggedSet.setType = order[(idx + 1) % order.count]
-        } else {
-            loggedSet.setType = .working
-        }
-        WorkoutSessionService.saveContext(modelContext)
-    }
-
     private func applyPreviousPerformance() {
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
         guard let prevKg = loggedSet.previousWeightKg, let prevReps = loggedSet.previousReps else { return }
         HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
         loggedSet.weightKg = prevKg
         loggedSet.actualReps = prevReps
+        didEditWeight = false
+        didEditReps = false
         syncFromModel()
         WorkoutSessionService.saveContext(modelContext)
     }
 
     private func syncFromModel() {
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
         syncWeightText()
         syncRepsText()
     }
 
     private func syncWeightText() {
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
         let display = UnitConverter.displayWeight(loggedSet.weightKg, in: preferences.weightUnit)
-        weightText = display <= 0 ? "" : formatCompactNumber(display)
+        let formatted = display <= 0 ? "" : formatCompactNumber(display)
+        lastSyncedWeightText = formatted
+        weightText = formatted
     }
 
     private func syncRepsText() {
-        repsText = loggedSet.actualReps > 0 ? "\(loggedSet.actualReps)" : ""
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
+        let formatted = loggedSet.actualReps > 0 ? "\(loggedSet.actualReps)" : ""
+        lastSyncedRepsText = formatted
+        repsText = formatted
     }
 
     private func flushPendingEdits(save: Bool) {
-        commitWeight(save: false)
-        commitReps(save: false)
-        if save {
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
+        var didMutate = false
+        if didEditWeight {
+            commitWeight(save: false)
+            didEditWeight = false
+            didMutate = true
+        }
+        if didEditReps {
+            commitReps(save: false)
+            didEditReps = false
+            didMutate = true
+        }
+        if save && didMutate {
             WorkoutSessionService.saveContext(modelContext)
         }
     }
 
     private func commitWeight(raw: String? = nil, save: Bool) {
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
         let cleaned = (raw ?? weightText)
             .replacingOccurrences(of: ",", with: ".")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -732,7 +806,8 @@ private struct LoggedSetRow: View {
                 loggedSet.weightKg = 0
             }
         } else if let value = Double(cleaned), value.isFinite, value >= 0 {
-            let kg = UnitConverter.storageKg(value, from: preferences.weightUnit)
+            let clampedDisplay = min(5000, value)
+            let kg = UnitConverter.storageKg(clampedDisplay, from: preferences.weightUnit)
             if abs(loggedSet.weightKg - kg) > 0.0001 {
                 loggedSet.weightKg = kg
             }
@@ -743,6 +818,7 @@ private struct LoggedSetRow: View {
     }
 
     private func commitReps(raw: String? = nil, save: Bool) {
+        guard !loggedSet.isDeleted && loggedSet.modelContext != nil else { return }
         let cleaned = (raw ?? repsText).trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.isEmpty {
             if loggedSet.actualReps != 0 {

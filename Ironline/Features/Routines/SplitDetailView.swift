@@ -83,7 +83,7 @@ public struct SplitDetailView: View {
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .tint(IronlineTheme.accent)
                 } header: {
-                    Text("Active rotation")
+                    Text("Details")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(IronlineTheme.textSecondary)
                         .textCase(nil)
@@ -238,6 +238,7 @@ public struct SplitDetailView: View {
         }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         #endif
         .toolbar {
             if !sortedDays.isEmpty {

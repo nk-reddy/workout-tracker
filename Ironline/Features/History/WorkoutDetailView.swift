@@ -121,6 +121,7 @@ public struct WorkoutDetailView: View {
         .navigationTitle("Workout")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         #endif
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -644,7 +645,7 @@ private struct EditableLoggedSetRow: View {
                 .onSubmit(onCommit)
 
             // Volume
-            Text(set.setType == .warmup ? "—" : UnitConverter.formatVolume(set.volumeKg, unit: unit, compact: true))
+            Text((!set.isCompleted || set.setType == .warmup) ? "—" : UnitConverter.formatVolume(set.volumeKg, unit: unit, compact: true))
                 .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(IronlineTheme.textSecondary)
                 .lineLimit(1)

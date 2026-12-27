@@ -34,6 +34,7 @@ public struct ActiveWorkoutView: View {
 
     @State private var prToast: PRToastItem?
     @State private var toastDismissTask: Task<Void, Never>?
+    @State private var lastActiveExerciseID: UUID?
 
     public init(
         session: WorkoutSession,
@@ -60,6 +61,10 @@ public struct ActiveWorkoutView: View {
     }
 
     private var nextIncompleteExercise: SessionExercise? {
+        if let activeID = lastActiveExerciseID,
+           let recent = sortedExercises.first(where: { $0.id == activeID && !$0.isSkipped && $0.sets.contains(where: { !$0.isCompleted }) }) {
+            return recent
+        }
         if let active = sortedExercises.first(where: { !$0.isSkipped && $0.sets.contains(where: { !$0.isCompleted }) }) {
             return active
         }
@@ -108,6 +113,12 @@ public struct ActiveWorkoutView: View {
                                             set: completedSet,
                                             newPRs: newPRs
                                         )
+                                    },
+                                    onSetUnchecked: { uncheckedEx, uncheckedSet in
+                                        handleAfterSetUnchecked(
+                                            exercise: uncheckedEx,
+                                            set: uncheckedSet
+                                        )
                                     }
                                 )
                                 .padding(.top, index > 0 ? 12 : 0)
@@ -140,6 +151,7 @@ public struct ActiveWorkoutView: View {
                 session: session,
                 preferences: preferences,
                 targetExercise: restTimerTargetExercise,
+                isExpanded: showingRestOverlay,
                 onExpand: {
                     showingRestOverlay = true
                 }
@@ -164,7 +176,20 @@ public struct ActiveWorkoutView: View {
         .onDisappear {
             updateIdleTimer(active: false)
             toastDismissTask?.cancel()
-            WorkoutSessionService.saveContext(modelContext)
+            if !session.isDeleted && session.modelContext != nil {
+                WorkoutSessionService.saveContext(modelContext)
+            }
+        }
+        .onChange(of: focusedField) { _, newFocus in
+            guard let newFocus else { return }
+            let targetSetID: UUID
+            switch newFocus {
+            case let .weight(id), let .reps(id):
+                targetSetID = id
+            }
+            if let owner = sortedExercises.first(where: { ex in ex.sets.contains(where: { $0.id == targetSetID }) }) {
+                lastActiveExerciseID = owner.id
+            }
         }
         .onChange(of: preferences.keepScreenAwakeDuringWorkout) { _, keepAwake in
             updateIdleTimer(active: keepAwake)
@@ -172,7 +197,7 @@ public struct ActiveWorkoutView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 reconcileTimer(now: .now)
-            } else {
+            } else if !session.isDeleted && session.modelContext != nil {
                 WorkoutSessionService.saveContext(modelContext)
             }
         }
@@ -290,7 +315,7 @@ public struct ActiveWorkoutView: View {
     // MARK: - Single Slim Native Top Bar
 
     private var slimTopBar: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
             VStack(spacing: 0) {
                 HStack(spacing: IronlineTheme.spacingXS) {
                     // Leading minimize (44x44)
@@ -333,7 +358,7 @@ public struct ActiveWorkoutView: View {
                     .accessibilityLabel("\(session.name.isEmpty ? "Workout" : session.name), elapsed \(UnitConverter.formatDuration(session.durationSeconds(at: context.date))). Tap to rename.")
 
                     // Trailing compact Copper Finish button + overflow menu
-                    HStack(spacing: 0) {
+                    HStack(spacing: 8) {
                         Button {
                             focusedField = nil
                             WorkoutSessionService.saveContext(modelContext)
@@ -350,7 +375,7 @@ public struct ActiveWorkoutView: View {
                                 .frame(height: 30)
                                 .background(
                                     IronlineTheme.accentFill,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    in: Capsule(style: .continuous)
                                 )
                                 .frame(minHeight: IronlineTheme.minTouchTarget)
                                 .contentShape(Rectangle())
@@ -423,7 +448,9 @@ public struct ActiveWorkoutView: View {
             }
             .background(IronlineTheme.background)
             .onChange(of: context.date) { _, newDate in
-                reconcileTimer(now: newDate)
+                if session.timerStatus == .running {
+                    reconcileTimer(now: newDate)
+                }
             }
         }
     }
@@ -584,6 +611,7 @@ public struct ActiveWorkoutView: View {
     }
 
     private func handleAfterSetCompleted(exercise: SessionExercise, set: LoggedSet, newPRs: [PRType]) {
+        lastActiveExerciseID = exercise.id
         if set.setType != .warmup && exercise.restSeconds > 0 {
             RestTimerSync.sync(session: session, preferences: preferences, now: .now)
         } else if session.timerStatus == .running || session.timerStatus == .paused {
@@ -596,6 +624,16 @@ public struct ActiveWorkoutView: View {
 
         if !newPRs.isEmpty {
             showPRToast(exerciseName: exercise.exerciseNameSnapshot, prTypes: newPRs)
+        }
+    }
+
+    private func handleAfterSetUnchecked(exercise: SessionExercise, set: LoggedSet) {
+        lastActiveExerciseID = exercise.id
+        if session.timerStatus == .running || session.timerStatus == .paused {
+            LiveActivityService.shared.startOrUpdate(
+                session: session,
+                enabled: preferences.liveActivityEnabled
+            )
         }
     }
 
@@ -615,6 +653,7 @@ public struct ActiveWorkoutView: View {
     }
 
     private func reconcileTimer(now: Date) {
+        guard !session.isDeleted && session.modelContext != nil else { return }
         if RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: now) {
             WorkoutSessionService.saveContext(modelContext)
             HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
@@ -623,6 +662,14 @@ public struct ActiveWorkoutView: View {
     }
 
     private func completeWorkout() {
+        focusedField = nil
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
+        prToast = nil
+        guard !session.isDeleted && session.modelContext != nil else {
+            onDismiss()
+            return
+        }
         let newPRs = WorkoutSessionService.finishWorkout(
             session,
             history: allSessions,
@@ -641,8 +688,14 @@ public struct ActiveWorkoutView: View {
     }
 
     private func discardWorkout() {
+        focusedField = nil
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
+        prToast = nil
         HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
-        WorkoutSessionService.discardWorkout(session, context: modelContext)
+        if !session.isDeleted && session.modelContext != nil {
+            WorkoutSessionService.discardWorkout(session, context: modelContext)
+        }
         LiveActivityService.shared.end()
         NotificationService.shared.cancelRestTimerNotifications()
         onDismiss()
@@ -652,7 +705,7 @@ public struct ActiveWorkoutView: View {
         guard let targetSet = session.exercises.flatMap(\.sets).first(where: { $0.id == setID }) else { return }
         HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
         let current = UnitConverter.displayWeight(targetSet.weightKg, in: preferences.weightUnit)
-        let updated = max(0, current + deltaDisplay)
+        let updated = min(5000, max(0, current + deltaDisplay))
         targetSet.weightKg = UnitConverter.storageKg(updated, from: preferences.weightUnit)
         WorkoutSessionService.saveContext(modelContext)
     }

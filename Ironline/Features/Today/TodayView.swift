@@ -200,6 +200,11 @@ public struct TodayView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(IronlineTheme.surface))
             .overlay(shape.strokeBorder(IronlineTheme.accent.opacity(0.35), lineWidth: 0.75))
+            .contentShape(shape)
+            .onTapGesture {
+                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                onResumeActive(session)
+            }
         }
     }
 
@@ -233,6 +238,7 @@ public struct TodayView: View {
                                 .foregroundStyle(IronlineTheme.textSecondary)
                                 .padding(.vertical, 6)
                                 .padding(.leading, 8)
+                                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -263,6 +269,11 @@ public struct TodayView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(IronlineTheme.surface))
             .overlay(shape.strokeBorder(IronlineTheme.border, lineWidth: 1))
+            .contentShape(shape)
+            .onTapGesture {
+                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                onStartDay(day)
+            }
         } else {
             EmptyStateView(
                 icon: "figure.strengthtraining.traditional",
@@ -281,7 +292,7 @@ public struct TodayView: View {
 
     @ViewBuilder
     private func eyebrowText(splitName: String?) -> some View {
-        if let splitName, !splitName.isEmpty {
+        if let splitName, !splitName.isEmpty, splitName != primarySplit?.name {
             HStack(spacing: 5) {
                 Text(splitName)
                     .foregroundStyle(IronlineTheme.textSecondary)
@@ -294,7 +305,7 @@ public struct TodayView: View {
                     .layoutPriority(1)
             }
         } else {
-            Text("Next up")
+            Text("Next")
                 .foregroundStyle(IronlineTheme.accent)
         }
     }
@@ -376,13 +387,17 @@ public struct TodayView: View {
         let exerciseCount = day.sortedExercises.count
         let countText = exerciseCount == 1 ? "1 exercise" : "\(exerciseCount) exercises"
         let isInProgress = activeSession?.sourceDayID == day.id
-        let isNext = !isInProgress && nextDay?.id == day.id
+        let isNext = activeSession == nil && !isInProgress && nextDay?.id == day.id
         let statusText: String? = isInProgress ? "In progress" : (isNext ? "Next" : nil)
         let accessibilityText = statusText.map { "\(day.name), \($0), \(countText)" } ?? "\(day.name), \(countText)"
 
         return Button {
             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-            onStartDay(day)
+            if let active = activeSession, active.sourceDayID == day.id {
+                onResumeActive(active)
+            } else {
+                onStartDay(day)
+            }
         } label: {
             HStack(spacing: IronlineTheme.spacingM) {
                 HStack(spacing: IronlineTheme.spacingS) {
@@ -410,9 +425,9 @@ public struct TodayView: View {
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(IronlineTheme.textSecondary)
 
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(IronlineTheme.textTertiary)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle((isNext || isInProgress) ? IronlineTheme.accent : IronlineTheme.textTertiary)
             }
             .padding(.vertical, 14)
             .frame(minHeight: 50)

@@ -2,6 +2,10 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 #if canImport(UserNotifications)
 import UserNotifications
 #endif
@@ -9,6 +13,7 @@ import UserNotifications
 public struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
 
     @Query private var preferencesList: [AppPreferences]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var allSessions: [WorkoutSession]
@@ -88,6 +93,13 @@ public struct SettingsView: View {
             .task {
                 await refreshNotificationStatus()
             }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    Task {
+                        await refreshNotificationStatus()
+                    }
+                }
+            }
             .fileExporter(
                 isPresented: $isShowingExporter,
                 document: exportDocument,
@@ -147,8 +159,12 @@ public struct SettingsView: View {
                         )
                     }
                 case .failure(let error):
+                    let nsError = error as NSError
+                    if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError {
+                        return
+                    }
                     presentAlert(
-                        title: "Import Cancelled",
+                        title: "Import Failed",
                         message: error.localizedDescription
                     )
                 }
@@ -205,7 +221,7 @@ public struct SettingsView: View {
                 }
             )) {
                 ForEach(restTimerOptions, id: \.self) { seconds in
-                    Text("\(seconds)s").tag(seconds)
+                    Text(UnitConverter.formatCountdown(seconds)).tag(seconds)
                 }
             }
 
@@ -243,43 +259,61 @@ public struct SettingsView: View {
                     }
                 }
             ))
-            .tint(IronlineTheme.success)
+            .tint(IronlineTheme.accent)
 
-            Toggle("Rest Notifications", isOn: Binding(
-                get: { preferences.notificationsEnabled },
-                set: { newValue in
-                    preferences.notificationsEnabled = newValue
-                    WorkoutSessionService.saveContext(modelContext)
-                    if !newValue {
-                        NotificationService.shared.cancelRestTimerNotifications()
-                    } else if notificationStatus == .notDetermined {
+            if notificationStatus == .notDetermined {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rest Notifications")
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                        Text("Not yet enabled")
+                            .font(.caption)
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Enable") {
                         Task {
-                            _ = await NotificationService.shared.requestAuthorization()
+                            let granted = await NotificationService.shared.requestAuthorization()
+                            if granted {
+                                preferences.notificationsEnabled = true
+                                WorkoutSessionService.saveContext(modelContext)
+                            }
                             await refreshNotificationStatus()
                         }
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.accent)
+                    .buttonStyle(.borderless)
                 }
-            ))
-            .tint(IronlineTheme.success)
-
-            if preferences.notificationsEnabled && notificationStatus == .notDetermined {
-                Button {
-                    Task {
-                        _ = await NotificationService.shared.requestAuthorization()
-                        await refreshNotificationStatus()
+            } else {
+                Toggle("Rest Notifications", isOn: Binding(
+                    get: { preferences.notificationsEnabled },
+                    set: { newValue in
+                        preferences.notificationsEnabled = newValue
+                        WorkoutSessionService.saveContext(modelContext)
+                        if !newValue {
+                            NotificationService.shared.cancelRestTimerNotifications()
+                        }
                     }
-                } label: {
-                    Text("Allow Notifications")
-                        .foregroundStyle(IronlineTheme.accent)
-                }
-            } else if preferences.notificationsEnabled && notificationStatus == .denied {
-                HStack {
-                    Text("Notification Permission")
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                    Spacer()
-                    Text("Denied in Settings")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(IronlineTheme.warning)
+                ))
+                .tint(IronlineTheme.accent)
+
+                if preferences.notificationsEnabled && notificationStatus == .denied {
+                    Button {
+                        openAppSettings()
+                    } label: {
+                        HStack {
+                            Text("Notification Permission")
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                            Spacer()
+                            Text("Denied in Settings")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(IronlineTheme.warning)
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.warning)
+                        }
+                    }
                 }
             }
 
@@ -295,7 +329,7 @@ public struct SettingsView: View {
                     }
                 }
             ))
-            .tint(IronlineTheme.success)
+            .tint(IronlineTheme.accent)
 
             Toggle("Keep Screen Awake", isOn: Binding(
                 get: { preferences.keepScreenAwakeDuringWorkout },
@@ -304,7 +338,7 @@ public struct SettingsView: View {
                     WorkoutSessionService.saveContext(modelContext)
                 }
             ))
-            .tint(IronlineTheme.success)
+            .tint(IronlineTheme.accent)
         }
         .listRowBackground(IronlineTheme.surface)
     }
@@ -358,6 +392,13 @@ public struct SettingsView: View {
     }
 
     // MARK: - Helpers
+
+    private func openAppSettings() {
+        #if canImport(UIKit)
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+        #endif
+    }
 
     private func refreshNotificationStatus() async {
         #if canImport(UserNotifications)

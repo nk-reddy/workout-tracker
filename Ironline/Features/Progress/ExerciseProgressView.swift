@@ -61,13 +61,13 @@ public struct ExerciseProgressView: View {
         AnalyticsEngine.exerciseHistory(for: exerciseID, from: completedSessions)
     }
 
-    private var filteredPoints: [ExerciseHistoryPoint] {
-        guard let start = selectedRange.startDate() else { return allPoints }
-        return allPoints.filter { $0.date >= start }
+    private func filteredPoints(from points: [ExerciseHistoryPoint]) -> [ExerciseHistoryPoint] {
+        guard let start = selectedRange.startDate() else { return points }
+        return points.filter { $0.date >= start }
     }
 
-    private var summary: ExercisePRSummary? {
-        AnalyticsEngine.exercisePRSummaries(from: completedSessions).first { $0.exerciseID == exerciseID }
+    private func computeSummary() -> ExercisePRSummary? {
+        AnalyticsEngine.exercisePRSummary(for: exerciseID, from: completedSessions)
     }
 
     private func metricValue(for point: ExerciseHistoryPoint) -> Double {
@@ -87,15 +87,19 @@ public struct ExerciseProgressView: View {
     }
 
     public var body: some View {
+        let points = allPoints
+        let currentSummary = computeSummary()
+        let rangedPoints = filteredPoints(from: points)
+
         ScrollView {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
-                if let summary {
-                    kpiStrip(summary)
+                if let currentSummary {
+                    kpiStrip(currentSummary)
                 }
 
-                chartSection
+                chartSection(points: rangedPoints)
 
-                historySection
+                historySection(points: points, equipment: currentSummary?.equipment)
             }
             .padding(.top, IronlineTheme.spacingS)
             .padding(.bottom, 104)
@@ -104,6 +108,7 @@ public struct ExerciseProgressView: View {
         .navigationTitle(exerciseName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar(.hidden, for: .tabBar)
         #endif
     }
 
@@ -118,7 +123,7 @@ public struct ExerciseProgressView: View {
                 )
                 kpiCell(
                     label: "Est. 1RM",
-                    value: "\(Int(UnitConverter.displayWeight(summary.bestEstimatedOneRMKg, in: unit).rounded())) \(unit.symbol)"
+                    value: UnitConverter.formatVolume(summary.bestEstimatedOneRMKg, unit: unit, compact: true)
                 )
                 kpiCell(
                     label: "Max reps",
@@ -154,8 +159,9 @@ public struct ExerciseProgressView: View {
 
     // MARK: - Burnished Copper Progression Chart
 
-    private var chartSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
+    private func chartSection(points: [ExerciseHistoryPoint]) -> some View {
+        let isSinglePoint = points.count == 1
+        return VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
             Picker("Metric", selection: $selectedMetric) {
                 ForEach(Metric.allCases) { metric in
                     Text(metric.rawValue).tag(metric)
@@ -187,62 +193,85 @@ public struct ExerciseProgressView: View {
                     .foregroundStyle(IronlineTheme.textTertiary)
             }
 
-            if filteredPoints.isEmpty {
+            if points.isEmpty {
                 Text("No sessions logged for this exercise in the selected range.")
                     .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, IronlineTheme.spacingXL)
             } else {
-                Chart(filteredPoints) { point in
-                    let value = metricValue(for: point)
-                    AreaMark(
-                        x: .value("Date", point.date),
-                        y: .value(selectedMetric.rawValue, value)
-                    )
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                IronlineTheme.accentFill.opacity(0.18),
-                                IronlineTheme.accentFill.opacity(0.01)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
+                VStack(spacing: IronlineTheme.spacingS) {
+                    Chart(points) { point in
+                        let value = metricValue(for: point)
+                        AreaMark(
+                            x: .value("Date", point.date),
+                            y: .value(selectedMetric.rawValue, value)
                         )
-                    )
-                    .interpolationMethod(.catmullRom)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [
+                                    IronlineTheme.accentFill.opacity(0.18),
+                                    IronlineTheme.accentFill.opacity(0.01)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .interpolationMethod(.catmullRom)
 
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value(selectedMetric.rawValue, value)
-                    )
-                    .foregroundStyle(IronlineTheme.accentFill)
-                    .lineStyle(StrokeStyle(lineWidth: 2.25, lineCap: .round))
-                    .interpolationMethod(.catmullRom)
+                        LineMark(
+                            x: .value("Date", point.date),
+                            y: .value(selectedMetric.rawValue, value)
+                        )
+                        .foregroundStyle(IronlineTheme.accentFill)
+                        .lineStyle(StrokeStyle(lineWidth: 2.25, lineCap: .round))
+                        .interpolationMethod(.catmullRom)
 
-                    PointMark(
-                        x: .value("Date", point.date),
-                        y: .value(selectedMetric.rawValue, value)
-                    )
-                    .foregroundStyle(IronlineTheme.accentFill)
-                    .symbolSize(28)
-                }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxis {
-                    AxisMarks(position: .leading) { _ in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                            .foregroundStyle(IronlineTheme.hairline)
-                        AxisValueLabel()
-                            .foregroundStyle(IronlineTheme.textTertiary)
+                        PointMark(
+                            x: .value("Date", point.date),
+                            y: .value(selectedMetric.rawValue, value)
+                        )
+                        .foregroundStyle(IronlineTheme.accentFill)
+                        .symbolSize(isSinglePoint ? 56 : 28)
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartYAxis {
+                        AxisMarks(position: .leading) { _ in
+                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                                .foregroundStyle(IronlineTheme.hairline)
+                            AxisValueLabel()
+                                .foregroundStyle(IronlineTheme.textTertiary)
+                        }
+                    }
+                    .chartXAxis {
+                        if isSinglePoint, let onlyPoint = points.first {
+                            AxisMarks(values: [onlyPoint.date]) { _ in
+                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                                    .foregroundStyle(IronlineTheme.textSecondary)
+                            }
+                        } else {
+                            AxisMarks { _ in
+                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                                    .foregroundStyle(IronlineTheme.textSecondary)
+                            }
+                        }
+                    }
+                    .frame(height: 220)
+
+                    if isSinglePoint, let onlyPoint = points.first {
+                        HStack(spacing: IronlineTheme.spacingXS) {
+                            Text(onlyPoint.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(IronlineTheme.textTertiary)
+                            Text("Log another session to chart your trend")
+                                .font(.caption)
+                                .foregroundStyle(IronlineTheme.textTertiary)
+                        }
                     }
                 }
-                .chartXAxis {
-                    AxisMarks { _ in
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-                }
-                .frame(height: 220)
             }
         }
         .padding(IronlineTheme.spacingM)
@@ -259,7 +288,7 @@ public struct ExerciseProgressView: View {
 
     // MARK: - Hairline-Separated Session History
 
-    private var historySection: some View {
+    private func historySection(points: [ExerciseHistoryPoint], equipment: Equipment?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Session history")
                 .font(.subheadline.weight(.semibold))
@@ -267,16 +296,16 @@ public struct ExerciseProgressView: View {
                 .padding(.horizontal, IronlineTheme.spacingL)
                 .padding(.bottom, IronlineTheme.spacingXS)
 
-            if allPoints.isEmpty {
+            if points.isEmpty {
                 EmptyStateView(
                     icon: "clock.arrow.circlepath",
                     title: "No Sets Logged",
                     message: "Log this exercise in a workout to see every set and personal record here."
                 )
             } else {
-                let sortedPoints = allPoints.sorted { $0.date > $1.date }
+                let sortedPoints = points.sorted { $0.date > $1.date }
                 ForEach(Array(sortedPoints.enumerated()), id: \.element.id) { index, point in
-                    historyPointSection(point)
+                    historyPointSection(point, equipment: equipment)
 
                     if index < sortedPoints.count - 1 {
                         HairlineDivider()
@@ -286,7 +315,7 @@ public struct ExerciseProgressView: View {
         }
     }
 
-    private func historyPointSection(_ point: ExerciseHistoryPoint) -> some View {
+    private func historyPointSection(_ point: ExerciseHistoryPoint, equipment: Equipment?) -> some View {
         VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -306,6 +335,13 @@ public struct ExerciseProgressView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(point.sets.enumerated()), id: \.element.id) { setIndex, set in
+                    let loadLabel: String = {
+                        if equipment == .bodyweight && set.weightKg <= 0 {
+                            return "BW"
+                        }
+                        return UnitConverter.formatWeight(set.weightKg, unit: unit, includeUnit: true)
+                    }()
+
                     HStack(spacing: IronlineTheme.spacingM) {
                         Text(set.setType.badge ?? "\(set.setNumber)")
                             .font(.caption.weight(.semibold).monospacedDigit())
@@ -314,7 +350,7 @@ public struct ExerciseProgressView: View {
                             )
                             .frame(width: 24, alignment: .leading)
 
-                        Text("\(UnitConverter.formatWeight(set.weightKg, unit: unit, includeUnit: true)) × \(set.actualReps)")
+                        Text("\(loadLabel) × \(set.actualReps)")
                             .font(IronlineTheme.tabularBody(.medium))
                             .foregroundStyle(IronlineTheme.textPrimary)
 
@@ -329,7 +365,7 @@ public struct ExerciseProgressView: View {
                             }
                             .foregroundStyle(IronlineTheme.accent)
                         } else if set.setType != .warmup && set.estimatedOneRMKg > 0 {
-                            Text("e1RM \(Int(UnitConverter.displayWeight(set.estimatedOneRMKg, in: unit).rounded()))")
+                            Text("e1RM \(UnitConverter.formatVolume(set.estimatedOneRMKg, unit: unit, compact: true))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }

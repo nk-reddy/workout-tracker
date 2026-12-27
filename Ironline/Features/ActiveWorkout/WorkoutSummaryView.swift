@@ -14,6 +14,7 @@ public struct WorkoutSummaryView: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var showingDiscardDialog = false
+    @State private var showingEditSheet = false
 
     public init(
         session: WorkoutSession,
@@ -35,11 +36,11 @@ public struct WorkoutSummaryView: View {
         session.sortedExercises.filter { $0.completedSetCount > 0 }
     }
 
-    private var achievedPRs: [(exerciseName: String, set: LoggedSet)] {
-        var result: [(String, LoggedSet)] = []
+    private var achievedPRs: [(exerciseName: String, equipment: Equipment, set: LoggedSet)] {
+        var result: [(String, Equipment, LoggedSet)] = []
         for ex in session.sortedExercises {
             for s in ex.sortedSets where s.isCompleted && !s.achievedPRTypes.isEmpty {
-                result.append((ex.exerciseNameSnapshot, s))
+                result.append((ex.exerciseNameSnapshot, ex.equipment, s))
             }
         }
         return result
@@ -51,56 +52,69 @@ public struct WorkoutSummaryView: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
-                    headerSection
-                    statsRow
+            if session.isDeleted || session.modelContext == nil {
+                Color.clear
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
+                        headerSection
+                        statsRow
 
-                    if !achievedPRs.isEmpty {
-                        prSection
-                    }
+                        if !achievedPRs.isEmpty {
+                            prSection
+                        }
 
-                    if let comparison = previousSessionComparison {
-                        comparisonSection(comparison)
-                    }
+                        if let comparison = previousSessionComparison {
+                            comparisonSection(comparison)
+                        }
 
-                    exercisesSection
-                    notesSection
-                    actionsSection
-                }
-                .padding(.horizontal, IronlineTheme.spacingL)
-                .padding(.top, IronlineTheme.spacingM)
-                .padding(.bottom, IronlineTheme.spacingXL)
-            }
-            .background(IronlineTheme.background.ignoresSafeArea())
-            .navigationTitle("Summary")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        saveAndDone()
+                        exercisesSection
+                        notesSection
+                        actionsSection
                     }
-                    .font(.body)
-                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.top, IronlineTheme.spacingM)
+                    .padding(.bottom, IronlineTheme.spacingXL)
                 }
-            }
-            .confirmationDialog(
-                "Discard Workout?",
-                isPresented: $showingDiscardDialog,
-                titleVisibility: .visible
-            ) {
-                Button("Discard Workout", role: .destructive) {
-                    HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
-                    WorkoutSessionService.discardWorkout(session, context: modelContext)
-                    LiveActivityService.shared.end()
-                    NotificationService.shared.cancelRestTimerNotifications()
-                    onDiscard()
+                .background(IronlineTheme.background.ignoresSafeArea())
+                .navigationTitle("Summary")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .sheet(isPresented: $showingEditSheet, onDismiss: {
+                    if session.isDeleted || session.modelContext == nil {
+                        onDiscard()
+                    }
+                }) {
+                    NavigationStack {
+                        WorkoutDetailView(session: session)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Done") {
+                                        showingEditSheet = false
+                                    }
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(IronlineTheme.accent)
+                                }
+                            }
+                    }
                 }
-                Button("Keep Workout", role: .cancel) {}
-            } message: {
-                Text("This permanently deletes this workout and all logged sets.")
+                .confirmationDialog(
+                    "Discard Workout?",
+                    isPresented: $showingDiscardDialog,
+                    titleVisibility: .visible
+                ) {
+                    Button("Discard Workout", role: .destructive) {
+                        HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
+                        WorkoutSessionService.discardWorkout(session, context: modelContext)
+                        LiveActivityService.shared.end()
+                        NotificationService.shared.cancelRestTimerNotifications()
+                        onDiscard()
+                    }
+                    Button("Keep Workout", role: .cancel) {}
+                } message: {
+                    Text("This permanently deletes this workout and all logged sets.")
+                }
             }
         }
     }
@@ -201,7 +215,7 @@ public struct WorkoutSummaryView: View {
 
                         Spacer(minLength: 8)
 
-                        Text("\(UnitConverter.formatWeight(item.set.weightKg, unit: preferences.weightUnit, includeUnit: true)) × \(item.set.actualReps)")
+                        Text(formatSetSummary(item.set, equipment: item.equipment))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(IronlineTheme.textPrimary)
@@ -231,17 +245,17 @@ public struct WorkoutSummaryView: View {
                 comparisonItem(
                     label: "Volume",
                     value: signedVolume(comparison.volumeDeltaKg),
-                    isPositive: comparison.volumeDeltaKg >= 0
+                    isPositive: comparison.volumeDeltaKg > 0.01
                 )
                 comparisonItem(
                     label: "Reps",
                     value: signedInt(comparison.repsDelta),
-                    isPositive: comparison.repsDelta >= 0
+                    isPositive: comparison.repsDelta > 0
                 )
                 comparisonItem(
                     label: "Sets",
                     value: signedInt(comparison.setsDelta),
-                    isPositive: comparison.setsDelta >= 0
+                    isPositive: comparison.setsDelta > 0
                 )
             }
             .padding(.vertical, 12)
@@ -295,7 +309,7 @@ public struct WorkoutSummaryView: View {
                             }
                             Spacer(minLength: 8)
                             if let best = bestSet {
-                                Text("\(UnitConverter.formatWeight(best.weightKg, unit: preferences.weightUnit, includeUnit: true)) × \(best.actualReps)")
+                                Text(formatSetSummary(best, equipment: ex.equipment))
                                     .font(.subheadline.weight(.semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(IronlineTheme.textPrimary)
@@ -347,17 +361,14 @@ public struct WorkoutSummaryView: View {
 
     private var actionsSection: some View {
         VStack(spacing: IronlineTheme.spacingS) {
-            PrimaryActionButton("Save & Done") {
+            PrimaryActionButton("Done") {
                 saveAndDone()
             }
             .accessibilityIdentifier("summary.saveDone")
 
             Button {
                 HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                session.status = .active
-                session.finishedAt = nil
-                WorkoutSessionService.saveContext(modelContext)
-                onEditAgain()
+                showingEditSheet = true
             } label: {
                 Text("Edit workout")
                     .font(.body.weight(.semibold))
@@ -389,12 +400,22 @@ public struct WorkoutSummaryView: View {
         onDone()
     }
 
+    private func formatSetSummary(_ set: LoggedSet, equipment: Equipment) -> String {
+        if set.weightKg <= 0 && equipment == .bodyweight {
+            return "BW × \(set.actualReps)"
+        }
+        return "\(UnitConverter.formatWeight(set.weightKg, unit: preferences.weightUnit, includeUnit: true)) × \(set.actualReps)"
+    }
+
     private func signedInt(_ value: Int) -> String {
         value > 0 ? "+\(value)" : "\(value)"
     }
 
     private func signedVolume(_ deltaKg: Double) -> String {
-        let prefix = deltaKg > 0 ? "+" : (deltaKg < 0 ? "−" : "")
+        if abs(deltaKg) <= 0.01 {
+            return UnitConverter.formatVolume(0, unit: preferences.weightUnit, compact: true)
+        }
+        let prefix = deltaKg > 0 ? "+" : "−"
         let formatted = UnitConverter.formatVolume(abs(deltaKg), unit: preferences.weightUnit, compact: true)
         return "\(prefix)\(formatted)"
     }
