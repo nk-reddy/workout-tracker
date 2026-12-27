@@ -80,7 +80,7 @@ public struct IronlineProgressView: View {
     private var totalPRCount: Int {
         completedSessions.reduce(0) { sessionTotal, session in
             sessionTotal + session.exercises.reduce(0) { exTotal, exercise in
-                exTotal + exercise.sets.reduce(0) { $0 + $1.achievedPRTypes.count }
+                exTotal + exercise.sets.filter { !$0.achievedPRTypes.isEmpty }.count
             }
         }
     }
@@ -232,27 +232,39 @@ public struct IronlineProgressView: View {
             return Array(stride(from: 0, through: yUpperBound, by: step))
         }()
 
-        return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            HStack(alignment: .center) {
-                Text("Consistency")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                Spacer()
-                Picker("Period", selection: $consistencyMode) {
-                    ForEach(ConsistencyMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 164)
-            }
-            .padding(.horizontal, IronlineTheme.spacingL)
-
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+                HStack(alignment: .center) {
+                    Text("Consistency")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                    Spacer()
+                    Menu {
+                        Picker("Period", selection: $consistencyMode) {
+                            ForEach(ConsistencyMode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(consistencyMode.rawValue)
+                                .font(.subheadline.weight(.medium))
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(IronlineTheme.accent)
+                        .padding(.vertical, 6)
+                        .padding(.leading, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Consistency period")
+                    .accessibilityValue(consistencyMode.rawValue)
+                }
+
                 Chart {
                     RuleMark(y: .value("Baseline", 0))
-                        .lineStyle(StrokeStyle(lineWidth: 0.75))
-                        .foregroundStyle(IronlineTheme.border)
+                        .lineStyle(StrokeStyle(lineWidth: 0.5))
+                        .foregroundStyle(IronlineTheme.hairline)
 
                     ForEach(consistencyPoints) { point in
                         if point.workoutCount > 0 {
@@ -277,7 +289,7 @@ public struct IronlineProgressView: View {
                 }
                 .chartYScale(domain: 0...yUpperBound)
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: yAxisValues) { value in
+                    AxisMarks(position: .leading, values: yAxisValues) { _ in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                             .foregroundStyle(IronlineTheme.hairline)
                         AxisValueLabel()
@@ -293,16 +305,13 @@ public struct IronlineProgressView: View {
                 .frame(height: 170)
                 .accessibilityLabel("\(consistencyMode.rawValue) workout consistency chart")
             }
-            .padding(IronlineTheme.spacingM)
-            .background(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .fill(IronlineTheme.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
-            )
             .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingL)
+
+            HairlineDivider()
+        }
+        .onChange(of: consistencyMode) { _, _ in
+            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
         }
     }
 
@@ -313,35 +322,35 @@ public struct IronlineProgressView: View {
         let maxSets = visibleMuscles.map(\.totalSets).max() ?? 0
         let scaleMax = max(10, maxSets)
 
-        return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            HStack(alignment: .center) {
-                Text("Sets by muscle")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                Spacer()
-                HStack(spacing: 4) {
-                    ForEach(MuscleRange.allCases) { range in
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                            muscleRange = range
-                        } label: {
-                            Text(range.rawValue)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(muscleRange == range ? IronlineTheme.accent : IronlineTheme.textSecondary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(
-                                    Capsule(style: .continuous)
-                                        .fill(muscleRange == range ? IronlineTheme.accentSoft : Color.clear)
-                                )
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
+                HStack(alignment: .center) {
+                    Text("Sets by muscle")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                    Spacer()
+                    Menu {
+                        Picker("Range", selection: $muscleRange) {
+                            ForEach(MuscleRange.allCases) { range in
+                                Text(range.rawValue).tag(range)
+                            }
                         }
-                        .buttonStyle(.plain)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(muscleRange.rawValue)
+                                .font(.subheadline.weight(.medium))
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(IronlineTheme.accent)
+                        .padding(.vertical, 6)
+                        .padding(.leading, 12)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Muscle volume time range")
+                    .accessibilityValue(muscleRange.rawValue)
                 }
-            }
-            .padding(.horizontal, IronlineTheme.spacingL)
 
-            Group {
                 if visibleMuscles.isEmpty {
                     Text("No completed working sets in this range.")
                         .font(.subheadline)
@@ -357,16 +366,13 @@ public struct IronlineProgressView: View {
                     .padding(.vertical, 2)
                 }
             }
-            .padding(IronlineTheme.spacingM)
-            .background(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .fill(IronlineTheme.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
-            )
             .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingL)
+
+            HairlineDivider()
+        }
+        .onChange(of: muscleRange) { _, _ in
+            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
         }
     }
 

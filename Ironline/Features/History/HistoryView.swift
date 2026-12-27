@@ -15,6 +15,7 @@ public struct HistoryView: View {
 
     @State private var displayMode: DisplayMode = .log
     @State private var searchText: String = ""
+    @State private var isSearchPresented: Bool = false
 
     public init() {
         let completedRaw = SessionStatus.completed.rawValue
@@ -133,15 +134,44 @@ public struct HistoryView: View {
                         IronlineProgressView(embedded: true, externalSearchText: $searchText)
                     }
                 }
-                .searchable(text: $searchText, prompt: searchPrompt)
+                .modifier(
+                    OptionalSearchableModifier(
+                        isEnabled: displayMode != .calendar && (isSearchPresented || !searchText.isEmpty),
+                        text: $searchText,
+                        isPresented: $isSearchPresented,
+                        prompt: searchPrompt
+                    )
+                )
             }
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle("History")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onChange(of: displayMode) { _, _ in
+        .toolbar {
+            #if os(iOS)
+            if !sortedCompletedSessions.isEmpty && displayMode != .calendar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                        isSearchPresented.toggle()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(searchText.isEmpty ? IronlineTheme.textPrimary : IronlineTheme.accent)
+                    }
+                    .accessibilityLabel("Search")
+                    .accessibilityHint(displayMode == .progress ? "Search exercises" : "Search workouts or exercises")
+                    .accessibilityIdentifier("history.search")
+                }
+            }
+            #endif
+        }
+        .onChange(of: displayMode) { _, newMode in
+            if newMode == .calendar {
+                isSearchPresented = false
+            }
             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
         }
     }
@@ -211,6 +241,33 @@ public struct HistoryView: View {
 
     private func sessionDate(_ session: WorkoutSession) -> Date {
         session.finishedAt ?? session.startedAt
+    }
+}
+
+private struct OptionalSearchableModifier: ViewModifier {
+    let isEnabled: Bool
+    @Binding var text: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if isEnabled {
+            content.searchable(
+                text: $text,
+                isPresented: $isPresented,
+                prompt: prompt
+            )
+        } else {
+            content
+        }
+        #else
+        if isEnabled {
+            content.searchable(text: $text, prompt: prompt)
+        } else {
+            content
+        }
+        #endif
     }
 }
 

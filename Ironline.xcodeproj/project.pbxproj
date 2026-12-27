@@ -16,6 +16,7 @@
 		F15210663854F5F24B43B4E2 /* TransferDTOs.swift */ = {isa = PBXBuildFile; fileRef = D5EE5F4AD785029B7C1FAEA3 /* TransferDTOs.swift */; };
 		D515661B8FF592084A2CB19A /* AnalyticsEngine.swift */ = {isa = PBXBuildFile; fileRef = EEAC54707152ACAE77657B79 /* AnalyticsEngine.swift */; };
 		A479B9C3984E56565C174B65 /* BackupService.swift */ = {isa = PBXBuildFile; fileRef = 5257B7B467FF6D94EFF3AFA8 /* BackupService.swift */; };
+		4E9156242E0F014DE8F31457 /* DebugPreviewFixtures.swift */ = {isa = PBXBuildFile; fileRef = A4FB7B4F155054BC445D7ED8 /* DebugPreviewFixtures.swift */; };
 		DF420708FA28AB7212F9A341 /* PacingEngine.swift */ = {isa = PBXBuildFile; fileRef = B5F49773C8146250E5FBA02C /* PacingEngine.swift */; };
 		D9C51463CC3318A51F564A54 /* RestTimerEngine.swift */ = {isa = PBXBuildFile; fileRef = F7F539028D060D6901CE3E6A /* RestTimerEngine.swift */; };
 		73C5AD3BBBB092D6DEC01E70 /* SeedLibrary.swift */ = {isa = PBXBuildFile; fileRef = 55CDE3AE277190D02D52A383 /* SeedLibrary.swift */; };
@@ -90,6 +91,7 @@
 		D5EE5F4AD785029B7C1FAEA3 /* TransferDTOs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferDTOs.swift; sourceTree = "<group>"; };
 		EEAC54707152ACAE77657B79 /* AnalyticsEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsEngine.swift; sourceTree = "<group>"; };
 		5257B7B467FF6D94EFF3AFA8 /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupService.swift; sourceTree = "<group>"; };
+		A4FB7B4F155054BC445D7ED8 /* DebugPreviewFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugPreviewFixtures.swift; sourceTree = "<group>"; };
 		B5F49773C8146250E5FBA02C /* PacingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacingEngine.swift; sourceTree = "<group>"; };
 		F7F539028D060D6901CE3E6A /* RestTimerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerEngine.swift; sourceTree = "<group>"; };
 		55CDE3AE277190D02D52A383 /* SeedLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeedLibrary.swift; sourceTree = "<group>"; };
@@ -183,6 +185,7 @@
 			children = (
 				EEAC54707152ACAE77657B79,
 				5257B7B467FF6D94EFF3AFA8,
+				A4FB7B4F155054BC445D7ED8,
 				B5F49773C8146250E5FBA02C,
 				F7F539028D060D6901CE3E6A,
 				55CDE3AE277190D02D52A383,
@@ -475,6 +478,7 @@
 				F15210663854F5F24B43B4E2,
 				D515661B8FF592084A2CB19A,
 				A479B9C3984E56565C174B65,
+				4E9156242E0F014DE8F31457,
 				DF420708FA28AB7212F9A341,
 				D9C51463CC3318A51F564A54,
 				73C5AD3BBBB092D6DEC01E70,
