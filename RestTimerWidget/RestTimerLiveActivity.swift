@@ -4,12 +4,12 @@ import SwiftUI
 import WidgetKit
 
 private enum WidgetPalette {
-    static let lime = Color(red: 0xBF / 255.0, green: 0xFF / 255.0, blue: 0x2E / 255.0)
-    static let background = Color(red: 0x0A / 255.0, green: 0x0B / 255.0, blue: 0x0D / 255.0)
-    static let surface = Color(red: 0x13 / 255.0, green: 0x15 / 255.0, blue: 0x19 / 255.0)
-    static let textPrimary = Color(red: 0xF3 / 255.0, green: 0xF4 / 255.0, blue: 0xF6 / 255.0)
-    static let textSecondary = Color(red: 0x94 / 255.0, green: 0x9B / 255.0, blue: 0xA8 / 255.0)
-    static let pausedAmber = Color(red: 0xF5 / 255.0, green: 0xA6 / 255.0, blue: 0x23 / 255.0)
+    static let lime = Color(red: 0xD9 / 255.0, green: 0x74 / 255.0, blue: 0x3B / 255.0)
+    static let background = Color(red: 0x11 / 255.0, green: 0x11 / 255.0, blue: 0x13 / 255.0)
+    static let surface = Color(red: 0x1B / 255.0, green: 0x1B / 255.0, blue: 0x1F / 255.0)
+    static let textPrimary = Color(red: 0xF4 / 255.0, green: 0xF2 / 255.0, blue: 0xEE / 255.0)
+    static let textSecondary = Color(red: 0x9A / 255.0, green: 0x96 / 255.0, blue: 0x8F / 255.0)
+    static let pausedAmber = Color(red: 0xD8 / 255.0, green: 0x9B / 255.0, blue: 0x3C / 255.0)
 }
 
 private func formatSeconds(_ seconds: Int) -> String {

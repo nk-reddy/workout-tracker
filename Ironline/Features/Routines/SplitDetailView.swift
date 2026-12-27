@@ -78,14 +78,15 @@ public struct SplitDetailView: View {
                             touchAndSave()
                         }
 
-                    Toggle("Active Rotation", isOn: activeRotationBinding)
+                    Toggle("Active rotation", isOn: activeRotationBinding)
                         .font(.body)
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .tint(IronlineTheme.accent)
                 } header: {
-                    Text("Split")
-                        .font(.caption.weight(.semibold))
+                    Text("Active rotation")
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -97,7 +98,7 @@ public struct SplitDetailView: View {
                             icon: "list.bullet",
                             title: "No routine days yet",
                             message: "Add days like Push, Pull, and Legs to define your training rotation.",
-                            actionTitle: "Add Day",
+                            actionTitle: "Add day",
                             actionIcon: "plus",
                             action: {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
@@ -136,19 +137,19 @@ public struct SplitDetailView: View {
                                         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                         onStartWorkout(day)
                                     } label: {
-                                        Label("Start Workout", systemImage: "play.fill")
+                                        Label("Start workout", systemImage: "play.fill")
                                     }
 
                                     Button {
                                         beginRename(day)
                                     } label: {
-                                        Label("Rename Day", systemImage: "pencil")
+                                        Label("Rename day", systemImage: "pencil")
                                     }
 
                                     Button {
                                         duplicateDay(day)
                                     } label: {
-                                        Label("Duplicate Day", systemImage: "doc.on.doc")
+                                        Label("Duplicate day", systemImage: "doc.on.doc")
                                     }
 
                                     Divider()
@@ -157,7 +158,7 @@ public struct SplitDetailView: View {
                                         HapticsManager.shared.destructive(enabled: hapticsEnabled)
                                         dayPendingDelete = day
                                     } label: {
-                                        Label("Delete Day", systemImage: "trash")
+                                        Label("Delete day", systemImage: "trash")
                                     }
                                 }
                                 .listRowBackground(IronlineTheme.surface)
@@ -175,23 +176,24 @@ public struct SplitDetailView: View {
                             showingAddDaySheet = true
                         } label: {
                             HStack(spacing: IronlineTheme.spacingS) {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 17, weight: .semibold))
-                                Text("Add Day")
-                                    .font(.subheadline.weight(.semibold))
+                                Image(systemName: "plus.circle")
+                                    .font(.system(size: 16, weight: .medium))
+                                Text("Add day")
+                                    .font(.subheadline.weight(.medium))
                                 Spacer()
                             }
                             .foregroundStyle(IronlineTheme.accent)
-                            .frame(minHeight: 34)
+                            .frame(minHeight: 36)
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(IronlineTheme.surface)
                     }
                 } header: {
                     HStack {
-                        Text("Rotation (\(sortedDays.count))")
-                            .font(.caption.weight(.semibold))
+                        Text("Routine days (\(sortedDays.count))")
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(IronlineTheme.textSecondary)
+                            .textCase(nil)
                         Spacer()
                         if isReordering {
                             Text("Drag to reorder")
@@ -208,7 +210,7 @@ public struct SplitDetailView: View {
                         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                         _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
                     } label: {
-                        Label("Duplicate Split", systemImage: "doc.on.doc")
+                        Label("Duplicate split", systemImage: "doc.on.doc")
                             .foregroundStyle(IronlineTheme.textPrimary)
                     }
 
@@ -216,7 +218,7 @@ public struct SplitDetailView: View {
                         HapticsManager.shared.destructive(enabled: hapticsEnabled)
                         showingDeleteSplitConfirm = true
                     } label: {
-                        Label("Delete Split", systemImage: "trash")
+                        Label("Delete split", systemImage: "trash")
                             .foregroundStyle(IronlineTheme.danger)
                     }
                 }
@@ -228,6 +230,7 @@ public struct SplitDetailView: View {
             .environment(\.editMode, .constant(isReordering ? .active : .inactive))
             #endif
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, 104, for: .scrollContent)
         }
         .navigationTitle(split.name.isEmpty ? "Split" : split.name)
         .navigationDestination(item: $selectedDayForEditor) { day in
@@ -271,7 +274,7 @@ public struct SplitDetailView: View {
             .presentationDetents([.medium])
         }
         .alert(
-            "Rename Day",
+            "Rename day",
             isPresented: Binding(
                 get: { dayPendingRename != nil },
                 set: { if !$0 { dayPendingRename = nil } }
@@ -294,7 +297,7 @@ public struct SplitDetailView: View {
             }
         }
         .confirmationDialog(
-            "Delete Routine Day?",
+            "Delete routine day?",
             isPresented: Binding(
                 get: { dayPendingDelete != nil },
                 set: { if !$0 { dayPendingDelete = nil } }
@@ -312,7 +315,7 @@ public struct SplitDetailView: View {
             Text("Past completed workouts logged from this day stay intact.")
         }
         .confirmationDialog(
-            "Delete Split?",
+            "Delete split?",
             isPresented: $showingDeleteSplitConfirm,
             titleVisibility: .visible
         ) {
@@ -335,7 +338,7 @@ public struct SplitDetailView: View {
 
         return HStack(spacing: IronlineTheme.spacingM) {
             Text("\(position)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .font(.subheadline.weight(.medium).monospacedDigit())
                 .foregroundStyle(IronlineTheme.textTertiary)
                 .frame(width: 20, alignment: .center)
 
@@ -346,7 +349,7 @@ public struct SplitDetailView: View {
                     .lineLimit(1)
 
                 Text("\(exerciseCount) \(exerciseCount == 1 ? "exercise" : "exercises")")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -361,8 +364,8 @@ public struct SplitDetailView: View {
                             .fill(IronlineTheme.surfaceElevated)
                             .frame(width: 34, height: 34)
                         Image(systemName: "play.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(IronlineTheme.accent)
                             .offset(x: 1)
                     }
                     .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
@@ -378,7 +381,7 @@ public struct SplitDetailView: View {
             HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
             selectedDayForEditor = day
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
     }
 
     // MARK: - Actions
@@ -521,14 +524,17 @@ private struct CreateWorkoutDaySheet: View {
                         .lineLimit(1...3)
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
-                    Text("Routine Day")
+                    Text("Routine day")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
             }
             .scrollContentBackground(.hidden)
         }
-        .navigationTitle("New Routine Day")
+        .navigationTitle("New routine day")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -607,7 +613,7 @@ struct SplitFormSheet: View {
                             .foregroundStyle(IronlineTheme.danger)
                     }
 
-                    if title == "New Split" {
+                    if title.lowercased() == "new split" {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(splitPresets, id: \.self) { preset in
@@ -634,7 +640,10 @@ struct SplitFormSheet: View {
                         .lineLimit(1...3)
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
-                    Text("Split Details")
+                    Text("Split details")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -642,9 +651,9 @@ struct SplitFormSheet: View {
                 Section {
                     Toggle(isOn: $isActive) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Active Rotation")
+                            Text("Active rotation")
                                 .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("Used for your Up Next workout queue")
+                            Text("Used for your up next workout queue")
                                 .font(.caption)
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }

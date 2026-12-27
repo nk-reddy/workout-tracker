@@ -94,7 +94,7 @@ public struct PrimaryActionButton: View {
         _ title: String,
         icon: String? = nil,
         fullWidth: Bool = true,
-        minHeight: CGFloat = 50,
+        minHeight: CGFloat = 48,
         isLoading: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void
@@ -112,7 +112,7 @@ public struct PrimaryActionButton: View {
         title: String,
         icon: String? = nil,
         fullWidth: Bool = true,
-        minHeight: CGFloat = 50,
+        minHeight: CGFloat = 48,
         isLoading: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void
@@ -309,9 +309,8 @@ public struct MetricTile: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(tint == IronlineTheme.textPrimary ? IronlineTheme.textTertiary : tint)
                 }
-                Text(title.uppercased())
-                    .font(.caption2.weight(.semibold))
-                    .tracking(0.4)
+                Text(title)
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(IronlineTheme.textTertiary)
                     .lineLimit(1)
             }
@@ -414,9 +413,8 @@ public struct SectionHeader<Trailing: View>: View {
     public var body: some View {
         HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title.uppercased())
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(IronlineTheme.textSecondary)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)

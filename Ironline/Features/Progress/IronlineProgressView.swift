@@ -126,7 +126,7 @@ public struct IronlineProgressView: View {
                 }
             }
             .padding(.top, embedded ? IronlineTheme.spacingXS : IronlineTheme.spacingS)
-            .padding(.bottom, 100)
+            .padding(.bottom, 112)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
 
@@ -162,15 +162,13 @@ public struct IronlineProgressView: View {
                 )
                 summaryDivider
                 summaryMetric(
-                    label: "This Week",
-                    value: "\(completedThisWeek)",
-                    tint: completedThisWeek > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary
+                    label: "This week",
+                    value: "\(completedThisWeek)"
                 )
                 summaryDivider
                 summaryMetric(
                     label: "Records",
-                    value: "\(prSummaries.count)",
-                    tint: prSummaries.isEmpty ? IronlineTheme.textPrimary : IronlineTheme.accent
+                    value: "\(prSummaries.count)"
                 )
             }
             .padding(.horizontal, IronlineTheme.spacingL)
@@ -183,25 +181,23 @@ public struct IronlineProgressView: View {
     private var summaryDivider: some View {
         Rectangle()
             .fill(IronlineTheme.hairline)
-            .frame(width: 0.5, height: 32)
+            .frame(width: 0.5, height: 34)
     }
 
     private func summaryMetric(
         label: String,
-        value: String,
-        tint: Color = IronlineTheme.textPrimary
+        value: String
     ) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .tracking(0.5)
-                .foregroundStyle(IronlineTheme.textTertiary)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 3) {
             Text(value)
                 .font(IronlineTheme.metricNumber(24))
-                .foregroundStyle(tint)
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -210,12 +206,21 @@ public struct IronlineProgressView: View {
     // MARK: - Weekly / Monthly Consistency Chart
 
     private var consistencyChartSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+        let maxCount = max(1, consistencyPoints.map(\.workoutCount).max() ?? 1)
+        let yUpperBound = max(2, maxCount)
+        let yAxisValues: [Int] = {
+            if yUpperBound <= 4 {
+                return Array(0...yUpperBound)
+            }
+            let step = max(1, Int(ceil(Double(yUpperBound) / 3.0)))
+            return Array(stride(from: 0, through: yUpperBound, by: step))
+        }()
+
+        return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             HStack(alignment: .center) {
-                Text("CONSISTENCY")
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(IronlineTheme.textSecondary)
+                Text("Consistency")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
                 Spacer()
                 Picker("Period", selection: $consistencyMode) {
                     ForEach(ConsistencyMode.allCases) { mode in
@@ -228,22 +233,39 @@ public struct IronlineProgressView: View {
             .padding(.horizontal, IronlineTheme.spacingL)
 
             VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                Chart(consistencyPoints) { point in
-                    BarMark(
-                        x: .value("Period", point.label),
-                        y: .value("Workouts", point.workoutCount)
-                    )
-                    .foregroundStyle(
-                        point.workoutCount > 0 ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated
-                    )
-                    .cornerRadius(4)
+                Chart {
+                    RuleMark(y: .value("Baseline", 0))
+                        .lineStyle(StrokeStyle(lineWidth: 0.75))
+                        .foregroundStyle(IronlineTheme.border)
+
+                    ForEach(consistencyPoints) { point in
+                        if point.workoutCount > 0 {
+                            BarMark(
+                                x: .value("Period", point.label),
+                                y: .value("Workouts", point.workoutCount),
+                                width: .fixed(20)
+                            )
+                            .foregroundStyle(IronlineTheme.accentFill)
+                            .cornerRadius(5, style: .continuous)
+                        } else {
+                            RectangleMark(
+                                x: .value("Period", point.label),
+                                y: .value("Workouts", 0),
+                                width: .fixed(14),
+                                height: .fixed(2)
+                            )
+                            .foregroundStyle(IronlineTheme.borderStrong)
+                            .cornerRadius(1)
+                        }
+                    }
                 }
+                .chartYScale(domain: 0...yUpperBound)
                 .chartYAxis {
-                    AxisMarks(position: .leading) { _ in
+                    AxisMarks(position: .leading, values: yAxisValues) { value in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                             .foregroundStyle(IronlineTheme.hairline)
                         AxisValueLabel()
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                            .foregroundStyle(IronlineTheme.textTertiary)
                     }
                 }
                 .chartXAxis {
@@ -260,6 +282,10 @@ public struct IronlineProgressView: View {
                 RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
                     .fill(IronlineTheme.surface)
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
+            )
             .padding(.horizontal, IronlineTheme.spacingL)
         }
     }
@@ -267,12 +293,14 @@ public struct IronlineProgressView: View {
     // MARK: - Sets by Muscle Chart
 
     private var muscleGroupChartSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+        let visibleMuscles = Array(muscleVolumes.prefix(8))
+        let maxSets = max(1, visibleMuscles.map(\.totalSets).max() ?? 1)
+
+        return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             HStack(alignment: .center) {
-                Text("SETS BY MUSCLE")
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(IronlineTheme.textSecondary)
+                Text("Sets by muscle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
                 Spacer()
                 HStack(spacing: 4) {
                     ForEach(MuscleRange.allCases) { range in
@@ -282,12 +310,12 @@ public struct IronlineProgressView: View {
                         } label: {
                             Text(range.rawValue)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(muscleRange == range ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
+                                .foregroundStyle(muscleRange == range ? IronlineTheme.accent : IronlineTheme.textSecondary)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
                                 .background(
                                     Capsule(style: .continuous)
-                                        .fill(muscleRange == range ? IronlineTheme.accentFill : Color.clear)
+                                        .fill(muscleRange == range ? IronlineTheme.accentSoft : Color.clear)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -297,35 +325,19 @@ public struct IronlineProgressView: View {
             .padding(.horizontal, IronlineTheme.spacingL)
 
             Group {
-                if muscleVolumes.isEmpty {
+                if visibleMuscles.isEmpty {
                     Text("No completed working sets in this range.")
                         .font(.subheadline)
                         .foregroundStyle(IronlineTheme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, IronlineTheme.spacingL)
                 } else {
-                    Chart(muscleVolumes.prefix(8)) { item in
-                        BarMark(
-                            x: .value("Sets", item.totalSets),
-                            y: .value("Muscle", item.muscleGroup.shortName),
-                            height: .fixed(22)
-                        )
-                        .foregroundStyle(IronlineTheme.accentFill)
-                        .cornerRadius(4)
-                        .annotation(position: .trailing) {
-                            Text("\(item.totalSets)")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textSecondary)
+                    VStack(spacing: IronlineTheme.spacingM) {
+                        ForEach(visibleMuscles) { item in
+                            muscleBarRow(item: item, maxSets: maxSets)
                         }
                     }
-                    .chartXAxis(.hidden)
-                    .chartYAxis {
-                        AxisMarks { _ in
-                            AxisValueLabel()
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                        }
-                    }
-                    .frame(height: CGFloat(max(112, min(8, muscleVolumes.count) * 32)))
+                    .padding(.vertical, 2)
                 }
             }
             .padding(IronlineTheme.spacingM)
@@ -333,18 +345,55 @@ public struct IronlineProgressView: View {
                 RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
                     .fill(IronlineTheme.surface)
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
+            )
             .padding(.horizontal, IronlineTheme.spacingL)
         }
+    }
+
+    private func muscleBarRow(item: MuscleGroupVolume, maxSets: Int) -> some View {
+        let ratio = maxSets > 0 ? min(max(Double(item.totalSets) / Double(maxSets), 0), 1) : 0
+        let setText = item.totalSets == 1 ? "1 set" : "\(item.totalSets) sets"
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(item.muscleGroup.shortName)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                Spacer()
+                Text(setText)
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(IronlineTheme.textSecondary)
+            }
+
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(IronlineTheme.surfaceElevated)
+                    if item.totalSets > 0 {
+                        Capsule(style: .continuous)
+                            .fill(IronlineTheme.accentFill)
+                            .frame(width: max(9, width * ratio))
+                    }
+                }
+            }
+            .frame(height: 9)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.muscleGroup.shortName)
+        .accessibilityValue(setText)
     }
 
     // MARK: - Personal Records Hairline List
 
     private var personalRecordsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("PERSONAL RECORDS")
-                .font(.caption.weight(.semibold))
-                .tracking(0.6)
-                .foregroundStyle(IronlineTheme.textSecondary)
+            Text("Personal records")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .padding(.horizontal, IronlineTheme.spacingL)
                 .padding(.bottom, IronlineTheme.spacingXS)
 
@@ -374,7 +423,7 @@ public struct IronlineProgressView: View {
                             Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
                                 .font(IronlineTheme.tabularBody(.semibold))
                                 .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("e1RM \(UnitConverter.formatWeight(summary.bestEstimatedOneRMKg, unit: unit, includeUnit: true))")
+                            Text("e1RM \(Int(UnitConverter.displayWeight(summary.bestEstimatedOneRMKg, in: unit).rounded())) \(unit.symbol)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }
@@ -402,10 +451,9 @@ public struct IronlineProgressView: View {
 
     private var exerciseDirectorySection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("EXERCISE PROGRESSION")
-                .font(.caption.weight(.semibold))
-                .tracking(0.6)
-                .foregroundStyle(IronlineTheme.textSecondary)
+            Text("Exercise progression")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .padding(.horizontal, IronlineTheme.spacingL)
                 .padding(.bottom, IronlineTheme.spacingXS)
 

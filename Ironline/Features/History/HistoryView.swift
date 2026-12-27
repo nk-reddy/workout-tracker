@@ -122,7 +122,7 @@ public struct HistoryView: View {
                             unit: unit,
                             hapticsEnabled: preferences.hapticsEnabled
                         )
-                        .padding(.bottom, IronlineTheme.spacingXL + 72)
+                        .padding(.bottom, 104)
                     }
                 case .progress:
                     IronlineProgressView(embedded: true, externalSearchText: $searchText)
@@ -181,9 +181,8 @@ public struct HistoryView: View {
                             }
                         } header: {
                             HStack(alignment: .firstTextBaseline) {
-                                Text(group.title.uppercased())
-                                    .font(.caption.weight(.semibold))
-                                    .tracking(0.6)
+                                Text(group.title)
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(IronlineTheme.textSecondary)
                                 Spacer()
                                 Text("\(group.sessions.count) \(group.sessions.count == 1 ? "workout" : "workouts")")
@@ -200,7 +199,7 @@ public struct HistoryView: View {
                     }
                 }
             }
-            .padding(.bottom, IronlineTheme.spacingXL + 72)
+            .padding(.bottom, 104)
         }
     }
 

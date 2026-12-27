@@ -152,20 +152,20 @@ public struct ExerciseLibraryView: View {
                                     Button {
                                         viewingExercise = exercise
                                     } label: {
-                                        Label("View Details", systemImage: "info.circle")
+                                        Label("View details", systemImage: "info.circle")
                                     }
 
                                     if exercise.isCustom {
                                         Button {
                                             editingExercise = exercise
                                         } label: {
-                                            Label("Edit Exercise", systemImage: "pencil")
+                                            Label("Edit exercise", systemImage: "pencil")
                                         }
 
                                         Button(role: .destructive) {
                                             exercisePendingDelete = exercise
                                         } label: {
-                                            Label("Delete Exercise", systemImage: "trash")
+                                            Label("Delete exercise", systemImage: "trash")
                                         }
                                     }
                                 }
@@ -173,7 +173,7 @@ public struct ExerciseLibraryView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .contentMargins(.bottom, mode.isMultiSelect ? 92 : 24, for: .scrollContent)
+                    .contentMargins(.bottom, 104, for: .scrollContent)
                 }
             }
 
@@ -256,7 +256,7 @@ public struct ExerciseLibraryView: View {
             .presentationDetents([.medium, .large])
         }
         .confirmationDialog(
-            "Delete Custom Exercise?",
+            "Delete custom exercise?",
             isPresented: Binding(
                 get: { exercisePendingDelete != nil },
                 set: { if !$0 { exercisePendingDelete = nil } }
@@ -325,14 +325,20 @@ public struct ExerciseLibraryView: View {
                         customOnly.toggle()
                     } label: {
                         Text("Custom")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(customOnly ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 30)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 32)
                             .background(
                                 Capsule(style: .continuous)
-                                    .fill(customOnly ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
+                                    .fill(customOnly ? IronlineTheme.accentFill : IronlineTheme.surfaceInput)
                             )
+                            .overlay {
+                                if !customOnly {
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(IronlineTheme.hairline, lineWidth: 0.5)
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
 
@@ -345,10 +351,10 @@ public struct ExerciseLibraryView: View {
                             customOnly = false
                         } label: {
                             Text("Clear")
-                                .font(.caption.weight(.semibold))
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(IronlineTheme.danger)
                                 .padding(.horizontal, 8)
-                                .frame(minHeight: 30)
+                                .frame(minHeight: 32)
                         }
                         .buttonStyle(.plain)
                     }
@@ -365,18 +371,25 @@ public struct ExerciseLibraryView: View {
     private func filterMenuLabel(title: String, isActive: Bool) -> some View {
         HStack(spacing: 4) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.medium))
                 .lineLimit(1)
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(isActive ? IronlineTheme.accent : IronlineTheme.textTertiary)
         }
         .foregroundStyle(isActive ? IronlineTheme.accent : IronlineTheme.textPrimary)
-        .padding(.horizontal, 11)
-        .frame(minHeight: 30)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 32)
         .background(
             Capsule(style: .continuous)
-                .fill(isActive ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated)
+                .fill(isActive ? IronlineTheme.accentSoft : IronlineTheme.surfaceInput)
         )
+        .overlay {
+            if !isActive {
+                Capsule(style: .continuous)
+                    .strokeBorder(IronlineTheme.hairline, lineWidth: 0.5)
+            }
+        }
     }
 
     // MARK: - Flat Hairline Row
@@ -391,19 +404,14 @@ public struct ExerciseLibraryView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(exercise.name)
-                            .font(.body.weight(.semibold))
+                            .font(.body.weight(.medium))
                             .foregroundStyle(IronlineTheme.textPrimary)
                             .multilineTextAlignment(.leading)
                             .lineLimit(1)
 
                         if exercise.isCustom {
-                            Circle()
-                                .fill(IronlineTheme.accentFill)
-                                .frame(width: 6, height: 6)
-                                .accessibilityHidden(true)
-
                             Text("Custom")
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption2.weight(.medium))
                                 .foregroundStyle(IronlineTheme.accent)
                         }
                     }
@@ -451,8 +459,8 @@ public struct ExerciseLibraryView: View {
             HStack {
                 PrimaryActionButton(
                     title: selectedExerciseIDs.isEmpty
-                        ? "Select Exercises"
-                        : "Add \(selectedExerciseIDs.count) \(selectedExerciseIDs.count == 1 ? "Exercise" : "Exercises")",
+                        ? "Select exercises"
+                        : "Add \(selectedExerciseIDs.count) \(selectedExerciseIDs.count == 1 ? "exercise" : "exercises")",
                     icon: "plus",
                     isDisabled: selectedExerciseIDs.isEmpty
                 ) {
@@ -480,7 +488,7 @@ public struct ExerciseLibraryView: View {
             message: hasActiveFiltersOrSearch
                 ? "Try clearing your search or filters, or create a custom exercise."
                 : "Create your first custom exercise to start building routines.",
-            actionTitle: hasActiveFiltersOrSearch ? "Clear Filters" : "New Custom Exercise",
+            actionTitle: hasActiveFiltersOrSearch ? "Clear filters" : "New custom exercise",
             action: {
                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                 if hasActiveFiltersOrSearch {
@@ -575,7 +583,7 @@ private struct ExerciseDetailSheet: View {
                     .padding(.vertical, 2)
 
                     HStack {
-                        Text("Default Rest")
+                        Text("Default rest")
                             .foregroundStyle(IronlineTheme.textSecondary)
                         Spacer()
                         Text(UnitConverter.formatDuration(exercise.defaultRestSeconds))
@@ -611,6 +619,9 @@ private struct ExerciseDetailSheet: View {
                     }
                 } header: {
                     Text("Instructions")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
 
@@ -621,7 +632,7 @@ private struct ExerciseDetailSheet: View {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                 onEdit()
                             } label: {
-                                Label("Edit Custom Exercise", systemImage: "pencil")
+                                Label("Edit custom exercise", systemImage: "pencil")
                                     .foregroundStyle(IronlineTheme.textPrimary)
                             }
                         }
@@ -631,7 +642,7 @@ private struct ExerciseDetailSheet: View {
                                 HapticsManager.shared.destructive(enabled: hapticsEnabled)
                                 onDelete()
                             } label: {
-                                Label("Delete Custom Exercise", systemImage: "trash")
+                                Label("Delete custom exercise", systemImage: "trash")
                                     .foregroundStyle(IronlineTheme.danger)
                             }
                         }
@@ -719,7 +730,7 @@ struct CreateEditExerciseSheet: View {
                             .foregroundStyle(IronlineTheme.danger)
                     }
 
-                    Picker("Primary Muscle", selection: $primaryMuscle) {
+                    Picker("Primary muscle", selection: $primaryMuscle) {
                         ForEach(MuscleGroup.allCases) { muscle in
                             Text(muscle.rawValue).tag(muscle)
                         }
@@ -735,6 +746,9 @@ struct CreateEditExerciseSheet: View {
                     }
                 } header: {
                     Text("Basics")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -769,7 +783,10 @@ struct CreateEditExerciseSheet: View {
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Text("Secondary Muscles (Optional)")
+                    Text("Secondary muscles (optional)")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
 
@@ -806,7 +823,10 @@ struct CreateEditExerciseSheet: View {
                     )
                     .font(IronlineTheme.tabularBody(.medium))
                 } header: {
-                    Text("Default Rest")
+                    Text("Default rest")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -817,12 +837,15 @@ struct CreateEditExerciseSheet: View {
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
                     Text("Instructions")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
             }
             .scrollContentBackground(.hidden)
         }
-        .navigationTitle(existingExercise == nil ? "New Custom Exercise" : "Edit Exercise")
+        .navigationTitle(existingExercise == nil ? "New custom exercise" : "Edit exercise")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

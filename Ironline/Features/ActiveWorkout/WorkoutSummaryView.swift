@@ -82,8 +82,8 @@ public struct WorkoutSummaryView: View {
                     Button("Done") {
                         saveAndDone()
                     }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(IronlineTheme.accent)
+                    .font(.body)
+                    .foregroundStyle(IronlineTheme.textSecondary)
                 }
             }
             .confirmationDialog(
@@ -109,9 +109,15 @@ public struct WorkoutSummaryView: View {
 
     private var headerSection: some View {
         VStack(spacing: IronlineTheme.spacingS) {
-            Image(systemName: achievedPRs.isEmpty ? "checkmark.circle.fill" : "trophy.fill")
-                .font(.system(size: 36, weight: .semibold))
-                .foregroundStyle(IronlineTheme.accent)
+            ZStack {
+                Circle()
+                    .fill(IronlineTheme.successSoft)
+                    .frame(width: 60, height: 60)
+                Image(systemName: achievedPRs.isEmpty ? "checkmark" : "trophy.fill")
+                    .font(.system(size: achievedPRs.isEmpty ? 26 : 24, weight: .semibold))
+                    .foregroundStyle(IronlineTheme.success)
+            }
+            .padding(.bottom, 2)
 
             TextField(
                 "Workout name",
@@ -142,13 +148,13 @@ public struct WorkoutSummaryView: View {
             HairlineDivider()
 
             HStack(spacing: IronlineTheme.spacingS) {
-                statItem(label: "DURATION", value: UnitConverter.formatDuration(session.durationSeconds()))
+                statItem(label: "Duration", value: UnitConverter.formatDuration(session.durationSeconds()))
                 statItem(
-                    label: "VOLUME",
+                    label: "Volume",
                     value: UnitConverter.formatVolume(session.totalVolumeKg, unit: preferences.weightUnit, compact: true)
                 )
-                statItem(label: "SETS", value: "\(session.completedSetCount)")
-                statItem(label: "REPS", value: "\(session.totalReps)")
+                statItem(label: "Sets", value: "\(session.completedSetCount)")
+                statItem(label: "Reps", value: "\(session.totalReps)")
             }
 
             HairlineDivider()
@@ -163,8 +169,7 @@ public struct WorkoutSummaryView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(label)
-                .font(.caption2.weight(.semibold))
-                .tracking(0.4)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(IronlineTheme.textTertiary)
                 .lineLimit(1)
         }
@@ -176,7 +181,7 @@ public struct WorkoutSummaryView: View {
 
     private var prSection: some View {
         VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            SectionHeader("Personal Records", subtitle: "\(achievedPRs.count) set\(achievedPRs.count == 1 ? "" : "s")")
+            SectionHeader("Personal records", subtitle: "\(achievedPRs.count) set\(achievedPRs.count == 1 ? "" : "s")")
 
             VStack(spacing: 0) {
                 ForEach(Array(achievedPRs.enumerated()), id: \.offset) { index, item in
@@ -218,7 +223,7 @@ public struct WorkoutSummaryView: View {
     private func comparisonSection(_ comparison: SessionComparison) -> some View {
         VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             SectionHeader(
-                "vs Previous",
+                "vs previous",
                 subtitle: comparison.previousDate.formatted(date: .abbreviated, time: .omitted)
             )
 
@@ -331,6 +336,10 @@ public struct WorkoutSummaryView: View {
             .foregroundStyle(IronlineTheme.textPrimary)
             .padding(IronlineTheme.spacingM)
             .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .strokeBorder(IronlineTheme.border, lineWidth: 0.75)
+            )
         }
     }
 
@@ -338,7 +347,7 @@ public struct WorkoutSummaryView: View {
 
     private var actionsSection: some View {
         VStack(spacing: IronlineTheme.spacingS) {
-            PrimaryActionButton("Save & Done", icon: "checkmark") {
+            PrimaryActionButton("Save & Done") {
                 saveAndDone()
             }
             .accessibilityIdentifier("summary.saveDone")
@@ -350,7 +359,7 @@ public struct WorkoutSummaryView: View {
                 WorkoutSessionService.saveContext(modelContext)
                 onEditAgain()
             } label: {
-                Text("Edit Workout")
+                Text("Edit workout")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(IronlineTheme.textPrimary)
                     .frame(maxWidth: .infinity, minHeight: 46)
@@ -361,13 +370,14 @@ public struct WorkoutSummaryView: View {
             Button {
                 showingDiscardDialog = true
             } label: {
-                Text("Discard Workout")
-                    .font(.subheadline.weight(.semibold))
+                Text("Discard workout")
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(IronlineTheme.danger)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.top, IronlineTheme.spacingM)
         }
     }
 
