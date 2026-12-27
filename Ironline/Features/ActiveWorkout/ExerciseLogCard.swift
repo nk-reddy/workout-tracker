@@ -298,10 +298,8 @@ public struct ExerciseLogCard: View {
         if result.completed {
             if !result.newPRs.isEmpty {
                 HapticsManager.shared.prAchieved(enabled: preferences.hapticsEnabled)
-                SoundManager.shared.playPRAchieved(enabled: preferences.soundEnabled)
             } else {
                 HapticsManager.shared.setCompleted(enabled: preferences.hapticsEnabled)
-                SoundManager.shared.playSetCompleted(enabled: preferences.soundEnabled)
             }
             onSetCompleted(exercise, loggedSet, result.newPRs)
         } else {

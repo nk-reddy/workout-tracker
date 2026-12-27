@@ -245,15 +245,6 @@ public struct SettingsView: View {
             ))
             .tint(IronlineTheme.success)
 
-            Toggle("Timer Sound", isOn: Binding(
-                get: { preferences.soundEnabled },
-                set: { newValue in
-                    preferences.soundEnabled = newValue
-                    WorkoutSessionService.saveContext(modelContext)
-                }
-            ))
-            .tint(IronlineTheme.success)
-
             Toggle("Rest Notifications", isOn: Binding(
                 get: { preferences.notificationsEnabled },
                 set: { newValue in

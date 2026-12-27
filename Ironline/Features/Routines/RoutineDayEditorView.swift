@@ -287,8 +287,8 @@ public struct RoutineDayEditorView: View {
                 equipment: exercise.equipment,
                 sortOrder: nextOrder,
                 targetSets: 3,
-                targetRepsMin: 8,
-                targetRepsMax: 12,
+                targetRepsMin: 6,
+                targetRepsMax: 6,
                 targetWeightKg: nil,
                 restSeconds: exercise.defaultRestSeconds > 0 ? exercise.defaultRestSeconds : defaultRest,
                 notes: "",
@@ -375,7 +375,7 @@ private struct RoutineExerciseConfigSheet: View {
     @State private var showDeleteConfirm = false
 
     private let setPresets = [2, 3, 4, 5]
-    private let repPresets: [(Int, Int)] = [(5, 5), (5, 8), (8, 12), (10, 15), (12, 15), (15, 20)]
+    private let repPresets: [(Int, Int)] = [(5, 5), (6, 6), (5, 8), (8, 12), (10, 15), (12, 15), (15, 20)]
     private let restPresets = [30, 60, 90, 120, 150, 180]
 
     init(
