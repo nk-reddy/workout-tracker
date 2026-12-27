@@ -5,7 +5,8 @@ import SwiftData
 import UIKit
 #endif
 
-/// Hero live workout logging screen with sticky header, pacing pill, rest timer bar, PR toast, and one-handed controls.
+/// Calm, native-feeling V2 live workout logger: slim top bar, flat hairline-separated exercise list,
+/// auto-highlighted next incomplete set, and persistent bottom rest timer bar via safeAreaInset.
 public struct ActiveWorkoutView: View {
     public let session: WorkoutSession
     public let preferences: AppPreferences
@@ -20,7 +21,6 @@ public struct ActiveWorkoutView: View {
 
     @State private var showingAddExercises = false
     @State private var showingRestOverlay = false
-    @State private var showingPacingSheet = false
     @State private var showingReorderSheet = false
     @State private var showingNotesSheet = false
     @State private var showingRenameAlert = false
@@ -59,29 +59,40 @@ public struct ActiveWorkoutView: View {
         return Double(session.completedSetCount) / Double(total)
     }
 
-    private var isTimerBarVisible: Bool {
-        session.timerStatus == .running || session.timerStatus == .paused || session.timerStatus == .finished
+    private var nextIncompleteExercise: SessionExercise? {
+        if let active = sortedExercises.first(where: { !$0.isSkipped && $0.sets.contains(where: { !$0.isCompleted }) }) {
+            return active
+        }
+        return sortedExercises.first(where: { $0.sets.contains(where: { !$0.isCompleted }) })
+    }
+
+    private var nextIncompleteSetID: UUID? {
+        guard let exercise = nextIncompleteExercise else { return nil }
+        return exercise.sortedSets.first(where: { !$0.isCompleted })?.id
+    }
+
+    private var restTimerTargetExercise: SessionExercise? {
+        nextIncompleteExercise ?? sortedExercises.last
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            IronlineTheme.background.ignoresSafeArea()
+        VStack(spacing: 0) {
+            slimTopBar
 
-            VStack(spacing: 0) {
-                stickyHeader
-
+            ZStack(alignment: .top) {
                 ScrollView {
-                    VStack(spacing: IronlineTheme.spacingM) {
+                    VStack(spacing: 0) {
                         if sortedExercises.isEmpty {
                             emptyWorkoutPrompt
                         } else {
-                            ForEach(sortedExercises, id: \.id) { ex in
+                            ForEach(Array(sortedExercises.enumerated()), id: \.element.id) { index, ex in
                                 ExerciseLogCard(
                                     exercise: ex,
                                     session: session,
                                     preferences: preferences,
                                     allSessions: allSessions,
                                     focusedField: $focusedField,
+                                    highlightedSetID: nextIncompleteSetID,
                                     onSubstitute: {
                                         substituteTarget = ex
                                     },
@@ -99,46 +110,41 @@ public struct ActiveWorkoutView: View {
                                         )
                                     }
                                 )
+
+                                if index < sortedExercises.count - 1 {
+                                    HairlineDivider(leadingInset: IronlineTheme.spacingL)
+                                }
                             }
                         }
 
                         addExerciseButton
                     }
-                    .padding(.horizontal, IronlineTheme.spacingM)
-                    .padding(.top, IronlineTheme.spacingM)
-                    .padding(.bottom, isTimerBarVisible ? 120 : 40)
+                    .padding(.bottom, IronlineTheme.spacingXL)
                 }
                 .scrollDismissesKeyboard(.interactively)
-            }
 
-            // Celebratory PR Toast Banner
-            if let toast = prToast {
-                VStack {
+                if let toast = prToast {
                     prToastBanner(toast)
-                        .padding(.horizontal, IronlineTheme.spacingM)
-                        .padding(.top, 118)
-                    Spacer()
+                        .padding(.horizontal, IronlineTheme.spacingL)
+                        .padding(.top, IronlineTheme.spacingS)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                        .zIndex(20)
                 }
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(20)
-                .allowsHitTesting(false)
-            }
-
-            // Sticky Bottom Rest Timer Bar
-            if isTimerBarVisible {
-                RestTimerBar(
-                    session: session,
-                    preferences: preferences,
-                    onExpand: {
-                        showingRestOverlay = true
-                    }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .zIndex(10)
             }
         }
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: isTimerBarVisible)
-        .animation(.spring(response: 0.35, dampingFraction: 0.78), value: prToast?.id)
+        .background(IronlineTheme.background.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            RestTimerBar(
+                session: session,
+                preferences: preferences,
+                targetExercise: restTimerTargetExercise,
+                onExpand: {
+                    showingRestOverlay = true
+                }
+            )
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.8), value: prToast?.id)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 keyboardToolbarContent
@@ -157,6 +163,7 @@ public struct ActiveWorkoutView: View {
         .onDisappear {
             updateIdleTimer(active: false)
             toastDismissTask?.cancel()
+            WorkoutSessionService.saveContext(modelContext)
         }
         .onChange(of: preferences.keepScreenAwakeDuringWorkout) { _, keepAwake in
             updateIdleTimer(active: keepAwake)
@@ -164,21 +171,20 @@ public struct ActiveWorkoutView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 reconcileTimer(now: .now)
+            } else {
+                WorkoutSessionService.saveContext(modelContext)
             }
         }
-        // Rest Timer full sheet
         .sheet(isPresented: $showingRestOverlay) {
-            RestTimerOverlay(session: session, preferences: preferences)
+            RestTimerOverlay(
+                session: session,
+                preferences: preferences,
+                targetExercise: restTimerTargetExercise
+            )
         }
-        // Calm informational Pacing sheet
-        .sheet(isPresented: $showingPacingSheet) {
-            PacingSheet(session: session, preferences: preferences)
-        }
-        // Reorder exercises sheet
         .sheet(isPresented: $showingReorderSheet) {
             ReorderExercisesSheet(session: session, preferences: preferences)
         }
-        // Add exercises picker
         .sheet(isPresented: $showingAddExercises) {
             NavigationStack {
                 ExerciseLibraryView(
@@ -198,7 +204,6 @@ public struct ActiveWorkoutView: View {
                 )
             }
         }
-        // Substitute exercise picker
         .sheet(item: $substituteTarget) { target in
             NavigationStack {
                 ExerciseLibraryView(
@@ -216,7 +221,6 @@ public struct ActiveWorkoutView: View {
                 )
             }
         }
-        // Workout notes editor
         .sheet(isPresented: $showingNotesSheet) {
             WorkoutNotesEditorSheet(
                 title: session.name,
@@ -227,7 +231,6 @@ public struct ActiveWorkoutView: View {
                 }
             )
         }
-        // Rename workout alert
         .alert("Rename Workout", isPresented: $showingRenameAlert) {
             TextField("Workout name", text: $draftTitle)
             Button("Save") {
@@ -239,7 +242,6 @@ public struct ActiveWorkoutView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        // Discard workout confirmation
         .confirmationDialog(
             "Discard Workout?",
             isPresented: $showingDiscardDialog,
@@ -256,7 +258,6 @@ public struct ActiveWorkoutView: View {
         } message: {
             Text("All sets logged in this session will be permanently removed.")
         }
-        // Remove exercise confirmation
         .confirmationDialog(
             "Remove \(removeTarget?.exerciseNameSnapshot ?? "Exercise")?",
             isPresented: Binding(
@@ -276,7 +277,6 @@ public struct ActiveWorkoutView: View {
         } message: {
             Text("All sets for this exercise in the current session will be removed.")
         }
-        // Finishing with zero completed sets
         .confirmationDialog(
             "No Completed Sets",
             isPresented: $showingEmptyFinishDialog,
@@ -298,203 +298,137 @@ public struct ActiveWorkoutView: View {
         }
     }
 
-    // MARK: - Sticky Header
+    // MARK: - Single Slim Native Top Bar
 
-    private var stickyHeader: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let pacing = PacingEngine.snapshot(
-                for: session,
-                defaultRestSeconds: preferences.defaultRestSeconds,
-                now: context.date
-            )
-
-            VStack(spacing: IronlineTheme.spacingS) {
-                HStack(spacing: IronlineTheme.spacingS) {
-                    // Minimize / hide active workout (keeps running in background via mini-bar)
+    private var slimTopBar: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            VStack(spacing: 0) {
+                HStack(spacing: IronlineTheme.spacingXS) {
+                    // Leading minimize (44x44)
                     Button {
                         focusedField = nil
+                        WorkoutSessionService.saveContext(modelContext)
                         HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
                         onDismiss()
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(IronlineTheme.textPrimary)
                             .frame(width: 44, height: 44)
-                            .background(IronlineTheme.surfaceElevated, in: Circle())
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Minimize workout")
 
-                    // Editable title + live elapsed timer
+                    // Center workout title (tap to rename) + single quiet monospaced elapsed clock
                     Button {
                         draftTitle = session.name
                         showingRenameAlert = true
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(spacing: 1) {
                             Text(session.name.isEmpty ? "Workout" : session.name)
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(IronlineTheme.textPrimary)
                                 .lineLimit(1)
 
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(IronlineTheme.accentFill)
-                                    .frame(width: 6, height: 6)
-                                Text(UnitConverter.formatDuration(session.durationSeconds(at: context.date)))
-                                    .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                            }
+                            Text(UnitConverter.formatDuration(session.durationSeconds(at: context.date)))
+                                .font(.caption2.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(IronlineTheme.textSecondary)
                         }
+                        .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(session.name.isEmpty ? "Workout" : session.name), elapsed \(UnitConverter.formatDuration(session.durationSeconds(at: context.date))). Tap to rename.")
 
-                    Spacer(minLength: 4)
-
-                    // Finish CTA
-                    Button {
-                        focusedField = nil
-                        if session.completedSetCount == 0 {
-                            showingEmptyFinishDialog = true
-                        } else {
-                            completeWorkout()
-                        }
-                    } label: {
-                        Text("Finish")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(IronlineTheme.accentInk)
-                            .padding(.horizontal, 16)
-                            .frame(height: 38)
-                            .background(IronlineTheme.accentFill, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minHeight: IronlineTheme.minTouchTarget)
-
-                    // Overflow menu
-                    Menu {
+                    // Trailing compact lime Finish pill + overflow menu
+                    HStack(spacing: 0) {
                         Button {
-                            draftTitle = session.name
-                            showingRenameAlert = true
-                        } label: {
-                            Label("Rename Workout", systemImage: "pencil")
-                        }
-
-                        Button {
-                            draftWorkoutNotes = session.notes
-                            showingNotesSheet = true
-                        } label: {
-                            Label(session.notes.isEmpty ? "Add Workout Notes" : "Edit Workout Notes", systemImage: "note.text")
-                        }
-
-                        Button {
-                            showingReorderSheet = true
-                        } label: {
-                            Label("Reorder Exercises", systemImage: "arrow.up.arrow.down")
-                        }
-                        .disabled(sortedExercises.count < 2)
-
-                        Button {
-                            showingPacingSheet = true
-                        } label: {
-                            Label("Target Duration & Pacing", systemImage: "clock")
-                        }
-
-                        Divider()
-
-                        Button(role: .destructive) {
-                            showingDiscardDialog = true
-                        } label: {
-                            Label("Discard Workout", systemImage: "trash")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 21, weight: .semibold))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Workout options")
-                }
-                .padding(.horizontal, IronlineTheme.spacingM)
-
-                // Informational pacing pill row
-                HStack(spacing: IronlineTheme.spacingS) {
-                    Button {
-                        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                        showingPacingSheet = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "clock.badge.checkmark")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(IronlineTheme.accent)
-
-                            Text("\(pacing.completedSets)/\(pacing.totalSets) sets")
-                                .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textPrimary)
-
-                            Text("•")
-                                .foregroundStyle(IronlineTheme.textTertiary)
-
-                            Text(pacing.remainingSets == 0 ? "Complete" : "~\(max(1, Int((Double(pacing.estimatedRemainingSeconds) / 60.0).rounded())))m left")
-                                .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textSecondary)
-
-                            if let target = session.targetDurationMinutes {
-                                Text("•")
-                                    .foregroundStyle(IronlineTheme.textTertiary)
-                                Text("Goal \(target)m")
-                                    .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                            }
-
-                            Spacer(minLength: 0)
-
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 34)
-                        .background(IronlineTheme.surfaceElevated, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    if session.timerStatus == .idle {
-                        Button {
-                            let duration = max(15, preferences.defaultRestSeconds)
-                            RestTimerEngine.start(session: session, durationSeconds: duration, exercise: nil, now: context.date)
+                            focusedField = nil
                             WorkoutSessionService.saveContext(modelContext)
-                            RestTimerSync.sync(session: session, preferences: preferences, now: context.date)
-                            HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                            if session.completedSetCount == 0 {
+                                showingEmptyFinishDialog = true
+                            } else {
+                                completeWorkout()
+                            }
                         } label: {
-                            Image(systemName: "timer")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                                .frame(width: 34, height: 34)
-                                .background(IronlineTheme.surfaceElevated, in: Circle())
+                            Text("Finish")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(IronlineTheme.accentInk)
+                                .padding(.horizontal, 13)
+                                .frame(height: 32)
+                                .background(IronlineTheme.accentFill, in: Capsule(style: .continuous))
+                                .frame(minHeight: IronlineTheme.minTouchTarget)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Start rest timer")
+                        .accessibilityLabel("Finish workout")
+
+                        Menu {
+                            Button {
+                                draftWorkoutNotes = session.notes
+                                showingNotesSheet = true
+                            } label: {
+                                Label(
+                                    session.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                        ? "Workout Notes"
+                                        : "Edit Workout Notes",
+                                    systemImage: "note.text"
+                                )
+                            }
+
+                            Button {
+                                focusedField = nil
+                                showingAddExercises = true
+                            } label: {
+                                Label("Add Exercise", systemImage: "plus")
+                            }
+
+                            Button {
+                                focusedField = nil
+                                showingReorderSheet = true
+                            } label: {
+                                Label("Reorder Exercises", systemImage: "arrow.up.arrow.down")
+                            }
+                            .disabled(sortedExercises.count < 2)
+
+                            Divider()
+
+                            Button(role: .destructive) {
+                                showingDiscardDialog = true
+                            } label: {
+                                Label("Discard Workout", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Workout options")
                     }
                 }
-                .padding(.horizontal, IronlineTheme.spacingM)
+                .padding(.horizontal, IronlineTheme.spacingXS)
+                .frame(minHeight: 50)
 
-                // Overall workout progress bar hugging the bottom edge
-                ProgressBarView(
-                    progress: overallProgress,
-                    height: 3,
-                    tint: IronlineTheme.accentFill
-                )
+                // Crisp 2pt progress line along bottom edge
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle()
+                            .fill(IronlineTheme.hairline)
+                        Rectangle()
+                            .fill(IronlineTheme.accentFill)
+                            .frame(width: max(0, geo.size.width * min(max(overallProgress, 0), 1)))
+                            .animation(.easeOut(duration: 0.25), value: overallProgress)
+                    }
+                }
+                .frame(height: 2)
             }
-            .padding(.top, IronlineTheme.spacingS)
-            .background(IronlineTheme.surface)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(IronlineTheme.border.opacity(0.6))
-                    .frame(height: 0.5)
-            }
-            .onChange(of: Int(context.date.timeIntervalSince1970)) { _, _ in
-                reconcileTimer(now: context.date)
+            .background(IronlineTheme.background)
+            .onChange(of: context.date) { _, newDate in
+                reconcileTimer(now: newDate)
             }
         }
     }
@@ -502,107 +436,168 @@ public struct ActiveWorkoutView: View {
     // MARK: - Content Sections
 
     private var emptyWorkoutPrompt: some View {
-        VStack(spacing: IronlineTheme.spacingM) {
-            ZStack {
-                Circle()
-                    .fill(IronlineTheme.accentSoft)
-                    .frame(width: 60, height: 60)
-                Image(systemName: "dumbbell.fill")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(IronlineTheme.accent)
-            }
-            Text("Ready to lift?")
-                .font(IronlineTheme.sectionTitle)
-                .foregroundStyle(IronlineTheme.textPrimary)
-            Text("Add your first exercise to start logging sets, tracking PRs, and running rest timers.")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(IronlineTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, IronlineTheme.spacingM)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge)
-                .stroke(IronlineTheme.border, lineWidth: 1)
-        )
-    }
-
-    private var addExerciseButton: some View {
-        PrimaryActionButton(title: "Add Exercise", icon: "plus") {
+        EmptyStateView(
+            icon: "dumbbell",
+            title: "No exercises yet",
+            message: "Add an exercise to start logging sets.",
+            actionTitle: "Add Exercise",
+            actionIcon: "plus"
+        ) {
             focusedField = nil
             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
             showingAddExercises = true
         }
-        .padding(.top, IronlineTheme.spacingS)
+        .padding(.top, IronlineTheme.spacingXL)
+    }
+
+    private var addExerciseButton: some View {
+        Group {
+            if !sortedExercises.isEmpty {
+                VStack(spacing: 0) {
+                    HairlineDivider(leadingInset: IronlineTheme.spacingL)
+                    Button {
+                        focusedField = nil
+                        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                        showingAddExercises = true
+                    } label: {
+                        HStack(spacing: IronlineTheme.spacingS) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Add Exercise")
+                                .font(.body.weight(.semibold))
+                        }
+                        .foregroundStyle(IronlineTheme.accent)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .padding(.horizontal, IronlineTheme.spacingL)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     private func prToastBanner(_ toast: PRToastItem) -> some View {
-        HStack(spacing: IronlineTheme.spacingM) {
-            ZStack {
-                Circle()
-                    .fill(IronlineTheme.accentFill)
-                    .frame(width: 38, height: 38)
-                Image(systemName: "trophy.fill")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(IronlineTheme.accentInk)
-            }
+        HStack(spacing: IronlineTheme.spacingS) {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(IronlineTheme.accentInk)
+                .frame(width: 28, height: 28)
+                .background(IronlineTheme.accentFill, in: Circle())
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("NEW PERSONAL RECORD!")
-                    .font(.system(size: 10, weight: .black))
-                    .tracking(0.8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Personal Record")
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(IronlineTheme.accent)
                 Text("\(toast.exerciseName) · \(toast.prTypes.map(\.rawValue).joined(separator: ", "))")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.caption)
                     .foregroundStyle(IronlineTheme.textPrimary)
                     .lineLimit(1)
             }
 
             Spacer(minLength: 0)
         }
-        .padding(IronlineTheme.spacingM)
-        .background(IronlineTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                .stroke(IronlineTheme.accent.opacity(0.65), lineWidth: 1.5)
-        )
-        .shadow(color: Color.black.opacity(0.45), radius: 16, y: 6)
+        .padding(.horizontal, IronlineTheme.spacingM)
+        .padding(.vertical, 10)
+        .background(IronlineTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
+        .shadow(color: Color.black.opacity(0.28), radius: 12, y: 4)
     }
 
     // MARK: - Keyboard Toolbar
 
     @ViewBuilder
     private var keyboardToolbarContent: some View {
-        if case let .weight(setID) = focusedField {
-            Button("-\(formatStep(preferences.weightUnit.defaultStep))") {
-                stepWeight(setID: setID, deltaDisplay: -preferences.weightUnit.defaultStep)
+        switch focusedField {
+        case let .weight(setID):
+            let step = preferences.weightUnit.defaultStep
+            Button("−\(formatStep(step))") {
+                stepWeight(setID: setID, deltaDisplay: -step)
             }
-            .font(.system(size: 14, weight: .bold, design: .rounded).monospacedDigit())
+            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundStyle(IronlineTheme.textPrimary)
 
-            Button("+\(formatStep(preferences.weightUnit.defaultStep))") {
-                stepWeight(setID: setID, deltaDisplay: preferences.weightUnit.defaultStep)
+            Button("+\(formatStep(step))") {
+                stepWeight(setID: setID, deltaDisplay: step)
             }
-            .font(.system(size: 14, weight: .bold, design: .rounded).monospacedDigit())
+            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundStyle(IronlineTheme.accent)
+
+        case let .reps(setID):
+            Button("−1") {
+                stepReps(setID: setID, delta: -1)
+            }
+            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+            .foregroundStyle(IronlineTheme.textPrimary)
+
+            Button("+1") {
+                stepReps(setID: setID, delta: 1)
+            }
+            .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+            .foregroundStyle(IronlineTheme.accent)
+
+        case nil:
+            EmptyView()
         }
 
         Spacer()
 
-        Button("Done") {
-            focusedField = nil
-            WorkoutSessionService.saveContext(modelContext)
+        if focusedField != nil {
+            Button("Next") {
+                advanceFocus()
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(IronlineTheme.textPrimary)
+
+            Button("Done") {
+                focusedField = nil
+                WorkoutSessionService.saveContext(modelContext)
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(IronlineTheme.accent)
         }
-        .font(.system(size: 15, weight: .bold))
-        .foregroundStyle(IronlineTheme.accent)
     }
 
     // MARK: - Actions & Helpers
 
+    private func advanceFocus() {
+        WorkoutSessionService.saveContext(modelContext)
+        switch focusedField {
+        case let .weight(setID):
+            focusedField = .reps(setID)
+
+        case let .reps(setID):
+            let orderedSets = sortedExercises
+                .filter { !$0.isSkipped }
+                .flatMap(\.sortedSets)
+
+            if let idx = orderedSets.firstIndex(where: { $0.id == setID }) {
+                let remaining = orderedSets[(idx + 1)...]
+                if let nextSet = remaining.first(where: { !$0.isCompleted }) {
+                    focusedField = .weight(nextSet.id)
+                    return
+                }
+            }
+            if let fallbackID = nextIncompleteSetID, fallbackID != setID {
+                focusedField = .weight(fallbackID)
+            } else {
+                focusedField = nil
+            }
+
+        case nil:
+            break
+        }
+    }
+
     private func handleAfterSetCompleted(exercise: SessionExercise, set: LoggedSet, newPRs: [PRType]) {
-        RestTimerSync.sync(session: session, preferences: preferences, now: .now)
+        if set.setType != .warmup && exercise.restSeconds > 0 {
+            RestTimerSync.sync(session: session, preferences: preferences, now: .now)
+        } else if session.timerStatus == .running || session.timerStatus == .paused {
+            // Keep Live Activity set progress fresh even when completing a warm-up set.
+            LiveActivityService.shared.startOrUpdate(
+                session: session,
+                enabled: preferences.liveActivityEnabled
+            )
+        }
 
         if !newPRs.isEmpty {
             showPRToast(exerciseName: exercise.exerciseNameSnapshot, prTypes: newPRs)
@@ -614,7 +609,7 @@ public struct ActiveWorkoutView: View {
         let item = PRToastItem(exerciseName: exerciseName, prTypes: prTypes)
         prToast = item
         toastDismissTask = Task {
-            try? await Task.sleep(for: .seconds(3.2))
+            try? await Task.sleep(for: .seconds(3.0))
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 if prToast?.id == item.id {
@@ -629,10 +624,7 @@ public struct ActiveWorkoutView: View {
             WorkoutSessionService.saveContext(modelContext)
             HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
             SoundManager.shared.playTimerFinished(enabled: preferences.soundEnabled)
-            LiveActivityService.shared.startOrUpdate(
-                session: session,
-                enabled: preferences.liveActivityEnabled
-            )
+            RestTimerSync.sync(session: session, preferences: preferences, now: now)
         }
     }
 
@@ -664,6 +656,13 @@ public struct ActiveWorkoutView: View {
         WorkoutSessionService.saveContext(modelContext)
     }
 
+    private func stepReps(setID: UUID, delta: Int) {
+        guard let targetSet = session.exercises.flatMap(\.sets).first(where: { $0.id == setID }) else { return }
+        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+        targetSet.actualReps = max(0, min(999, targetSet.actualReps + delta))
+        WorkoutSessionService.saveContext(modelContext)
+    }
+
     private func formatStep(_ value: Double) -> String {
         value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(format: "%.1f", value)
     }
@@ -681,7 +680,8 @@ private struct PRToastItem: Identifiable, Equatable {
     let prTypes: [PRType]
 }
 
-/// Drag-and-drop sheet for reordering exercises in the active workout.
+// MARK: - Reorder Exercises Sheet
+
 private struct ReorderExercisesSheet: View {
     let session: WorkoutSession
     let preferences: AppPreferences
@@ -693,16 +693,14 @@ private struct ReorderExercisesSheet: View {
         NavigationStack {
             List {
                 ForEach(session.sortedExercises, id: \.id) { ex in
-                    HStack(spacing: IronlineTheme.spacingM) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ex.exerciseNameSnapshot)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("\(ex.muscleGroup.rawValue) · \(ex.completedSetCount)/\(ex.sets.count) sets")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ex.exerciseNameSnapshot)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                        Text("\(ex.completedSetCount)/\(ex.sets.count) sets")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(IronlineTheme.textSecondary)
                     }
                     .listRowBackground(IronlineTheme.surface)
                 }
@@ -728,7 +726,7 @@ private struct ReorderExercisesSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .fontWeight(.bold)
+                        .fontWeight(.semibold)
                         .foregroundStyle(IronlineTheme.accent)
                 }
             }
@@ -738,7 +736,8 @@ private struct ReorderExercisesSheet: View {
     }
 }
 
-/// Workout notes editor sheet.
+// MARK: - Workout Notes Editor Sheet
+
 private struct WorkoutNotesEditorSheet: View {
     let title: String
     @Binding var notes: String
@@ -750,18 +749,14 @@ private struct WorkoutNotesEditorSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(IronlineTheme.textSecondary)
 
                 TextEditor(text: $notes)
                     .scrollContentBackground(.hidden)
                     .padding(IronlineTheme.spacingM)
                     .frame(minHeight: 160)
-                    .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                            .stroke(IronlineTheme.border, lineWidth: 1)
-                    )
+                    .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
                     .foregroundStyle(IronlineTheme.textPrimary)
 
                 Spacer()
@@ -782,7 +777,7 @@ private struct WorkoutNotesEditorSheet: View {
                         onSave()
                         dismiss()
                     }
-                    .fontWeight(.bold)
+                    .fontWeight(.semibold)
                     .foregroundStyle(IronlineTheme.accent)
                 }
             }

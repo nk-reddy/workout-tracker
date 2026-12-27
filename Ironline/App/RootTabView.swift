@@ -2,10 +2,9 @@ import SwiftData
 import SwiftUI
 
 public enum IronlineTab: Hashable {
-    case today
+    case workout
     case routines
     case history
-    case progress
 }
 
 public struct RootTabView: View {
@@ -15,7 +14,7 @@ public struct RootTabView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var allSessions: [WorkoutSession]
     @Query private var preferencesList: [AppPreferences]
 
-    @State private var selectedTab: IronlineTab = .today
+    @State private var selectedTab: IronlineTab = .workout
     @State private var isShowingSettings = false
     @State private var activeWorkoutPresented: WorkoutSession?
     @State private var summarySession: WorkoutSession?
@@ -43,7 +42,12 @@ public struct RootTabView: View {
 
     public var body: some View {
         TabView(selection: $selectedTab) {
-            NavigationStack {
+            tabRoot(
+                .workout,
+                title: "Workout",
+                systemImage: "figure.strengthtraining.traditional",
+                allowsMiniBar: false
+            ) {
                 TodayView(
                     onOpenSettings: { isShowingSettings = true },
                     onStartDay: { day in handleStartDay(day) },
@@ -51,56 +55,26 @@ public struct RootTabView: View {
                     onResumeActive: { session in openActiveWorkout(session) }
                 )
             }
-            .activeWorkoutMiniBar(
-                session: activeSession,
-                hapticsEnabled: preferences.hapticsEnabled,
-                onTap: { session in openActiveWorkout(session) }
-            )
-            .tabItem {
-                Label("Today", systemImage: "bolt.fill")
-            }
-            .tag(IronlineTab.today)
 
-            NavigationStack {
+            tabRoot(
+                .routines,
+                title: "Routines",
+                systemImage: "square.stack",
+                allowsMiniBar: true
+            ) {
                 RoutinesView(
                     onStartWorkout: { day in handleStartDay(day) }
                 )
             }
-            .activeWorkoutMiniBar(
-                session: activeSession,
-                hapticsEnabled: preferences.hapticsEnabled,
-                onTap: { session in openActiveWorkout(session) }
-            )
-            .tabItem {
-                Label("Routines", systemImage: "list.bullet.rectangle.portrait.fill")
-            }
-            .tag(IronlineTab.routines)
 
-            NavigationStack {
+            tabRoot(
+                .history,
+                title: "History",
+                systemImage: "clock",
+                allowsMiniBar: true
+            ) {
                 HistoryView()
             }
-            .activeWorkoutMiniBar(
-                session: activeSession,
-                hapticsEnabled: preferences.hapticsEnabled,
-                onTap: { session in openActiveWorkout(session) }
-            )
-            .tabItem {
-                Label("History", systemImage: "calendar")
-            }
-            .tag(IronlineTab.history)
-
-            NavigationStack {
-                IronlineProgressView()
-            }
-            .activeWorkoutMiniBar(
-                session: activeSession,
-                hapticsEnabled: preferences.hapticsEnabled,
-                onTap: { session in openActiveWorkout(session) }
-            )
-            .tabItem {
-                Label("Progress", systemImage: "chart.line.uptrend.xyaxis")
-            }
-            .tag(IronlineTab.progress)
         }
         .tint(IronlineTheme.accent)
         .sheet(isPresented: $isShowingSettings) {
@@ -152,8 +126,7 @@ public struct RootTabView: View {
                 guard let action = pendingStartAction else { return }
                 pendingStartAction = nil
                 if let existing = activeSession {
-                    modelContext.delete(existing)
-                    WorkoutSessionService.saveContext(modelContext)
+                    WorkoutSessionService.discardWorkout(existing, context: modelContext)
                     LiveActivityService.shared.end()
                     NotificationService.shared.cancelRestTimerNotifications()
                 }
@@ -175,6 +148,53 @@ public struct RootTabView: View {
                 reconcileActiveSession()
             }
         }
+    }
+
+    // MARK: - Shared Tab Chrome
+
+    private func tabRoot<Content: View>(
+        _ tab: IronlineTab,
+        title: String,
+        systemImage: String,
+        allowsMiniBar: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        NavigationStack {
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        settingsButton
+                    }
+                }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if allowsMiniBar, selectedTab != .workout, let session = activeSession {
+                ActiveWorkoutMiniBar(session: session) {
+                    HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                    openActiveWorkout(session)
+                }
+                .padding(.horizontal, IronlineTheme.spacingM)
+                .padding(.vertical, IronlineTheme.spacingS)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: activeSession?.id)
+        .tabItem {
+            Label(title, systemImage: systemImage)
+        }
+        .tag(tab)
+    }
+
+    private var settingsButton: some View {
+        Button {
+            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+            isShowingSettings = true
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(IronlineTheme.textPrimary)
+        }
+        .accessibilityLabel("Settings")
     }
 
     // MARK: - Actions
@@ -258,48 +278,6 @@ public struct RootTabView: View {
 
 // MARK: - Persistent Active Workout Mini-Bar
 
-private struct ActiveWorkoutMiniBarModifier: ViewModifier {
-    let session: WorkoutSession?
-    let hapticsEnabled: Bool
-    let onTap: (WorkoutSession) -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let session {
-                    ActiveWorkoutMiniBar(
-                        session: session,
-                        onTap: {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            onTap(session)
-                        }
-                    )
-                    .padding(.horizontal, IronlineTheme.spacingM)
-                    .padding(.top, IronlineTheme.spacingXS)
-                    .padding(.bottom, IronlineTheme.spacingS)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: session?.id)
-    }
-}
-
-private extension View {
-    func activeWorkoutMiniBar(
-        session: WorkoutSession?,
-        hapticsEnabled: Bool,
-        onTap: @escaping (WorkoutSession) -> Void
-    ) -> some View {
-        modifier(
-            ActiveWorkoutMiniBarModifier(
-                session: session,
-                hapticsEnabled: hapticsEnabled,
-                onTap: onTap
-            )
-        )
-    }
-}
-
 private struct ActiveWorkoutMiniBar: View {
     let session: WorkoutSession
     let onTap: () -> Void
@@ -312,79 +290,54 @@ private struct ActiveWorkoutMiniBar: View {
 
             Button(action: onTap) {
                 HStack(spacing: IronlineTheme.spacingM) {
-                    ZStack {
-                        Circle()
-                            .fill(IronlineTheme.accentFill)
-                            .frame(width: 34, height: 34)
-                        Image(systemName: timer.status == .running ? "timer" : "dumbbell.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(IronlineTheme.accentInk)
-                    }
+                    Circle()
+                        .fill(IronlineTheme.accentFill)
+                        .frame(width: 8, height: 8)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.name.isEmpty ? "Active Workout" : session.name)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .lineLimit(1)
+                    Text(session.name.isEmpty ? "Active Workout" : session.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .lineLimit(1)
 
-                        HStack(spacing: 8) {
-                            Text(UnitConverter.formatDuration(elapsed))
-                                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textSecondary)
+                    Spacer(minLength: IronlineTheme.spacingS)
 
-                            Text("•")
-                                .foregroundStyle(IronlineTheme.textTertiary)
-
-                            Text("\(session.completedSetCount)/\(session.totalSetCount) sets")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if timer.status == .running {
-                        InlineBadge(
-                            UnitConverter.formatCountdown(timer.remainingSeconds),
-                            icon: "timer",
-                            foreground: IronlineTheme.accentInk,
-                            background: IronlineTheme.accentFill
-                        )
-                    } else if timer.status == .paused {
-                        InlineBadge(
-                            "PAUSED",
-                            icon: "pause.fill",
-                            foreground: IronlineTheme.warning,
-                            background: IronlineTheme.warningSoft
-                        )
-                    } else if timer.status == .finished {
-                        InlineBadge(
-                            "DONE",
-                            icon: "bell.fill",
-                            foreground: IronlineTheme.success,
-                            background: IronlineTheme.successSoft
-                        )
+                    switch timer.status {
+                    case .running:
+                        Text("REST \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(IronlineTheme.accent)
+                    case .paused:
+                        Text("PAUSED \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(IronlineTheme.warning)
+                    case .finished:
+                        Text("REST DONE")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(IronlineTheme.success)
+                    case .idle:
+                        Text(UnitConverter.formatDuration(elapsed))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(IronlineTheme.accent)
                     }
 
                     Image(systemName: "chevron.up")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(IronlineTheme.accent)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(IronlineTheme.textTertiary)
                 }
-                .padding(.horizontal, IronlineTheme.spacingM)
-                .padding(.vertical, 10)
-                .frame(minHeight: 54)
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .frame(minHeight: 48)
                 .background(
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous)
+                    Capsule(style: .continuous)
                         .fill(IronlineTheme.surfaceElevated)
-                        .shadow(color: Color.black.opacity(0.32), radius: 12, x: 0, y: 4)
+                        .shadow(color: Color.black.opacity(0.22), radius: 10, x: 0, y: 3)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous)
-                        .strokeBorder(IronlineTheme.accent.opacity(0.45), lineWidth: 1.2)
+                    Capsule(style: .continuous)
+                        .strokeBorder(IronlineTheme.hairline, lineWidth: 0.75)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous))
+                .contentShape(Capsule(style: .continuous))
             }
-            .buttonStyle(IronlinePressStyle(pressedScale: 0.98))
+            .buttonStyle(IronlinePressStyle(pressedScale: 0.985))
             .accessibilityLabel("Resume active workout \(session.name)")
         }
     }

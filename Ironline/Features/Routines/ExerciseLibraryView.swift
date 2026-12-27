@@ -60,12 +60,12 @@ public struct ExerciseLibraryView: View {
         self.dismissOnSelect = dismissOnSelect
     }
 
-    private var customCount: Int {
-        exercises.filter(\.isCustom).count
+    private var hasActiveFilters: Bool {
+        selectedMuscle != nil || selectedEquipment != nil || customOnly
     }
 
-    private var hasActiveFilters: Bool {
-        selectedMuscle != nil || selectedEquipment != nil || customOnly || !trimmedSearch.isEmpty
+    private var hasActiveFiltersOrSearch: Bool {
+        hasActiveFilters || !trimmedSearch.isEmpty
     }
 
     private var trimmedSearch: String {
@@ -107,7 +107,7 @@ public struct ExerciseLibraryView: View {
             IronlineTheme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                searchAndFilterHeader
+                compactFilterBar
 
                 if filteredExercises.isEmpty {
                     Spacer()
@@ -116,78 +116,64 @@ public struct ExerciseLibraryView: View {
                     Spacer()
                 } else {
                     List {
-                        Section {
-                            ForEach(filteredExercises) { exercise in
-                                exerciseRow(exercise)
-                                    .listRowBackground(IronlineTheme.background)
-                                    .listRowSeparatorTint(IronlineTheme.border.opacity(0.6))
-                                    .listRowInsets(EdgeInsets(
-                                        top: 6,
-                                        leading: IronlineTheme.spacingL,
-                                        bottom: 6,
-                                        trailing: IronlineTheme.spacingL
-                                    ))
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        if exercise.isCustom {
-                                            Button(role: .destructive) {
-                                                HapticsManager.shared.destructive(enabled: hapticsEnabled)
-                                                exercisePendingDelete = exercise
-                                            } label: {
-                                                Label("Delete", systemImage: "trash")
-                                            }
-
-                                            Button {
-                                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                                editingExercise = exercise
-                                            } label: {
-                                                Label("Edit", systemImage: "pencil")
-                                            }
-                                            .tint(IronlineTheme.info)
-                                        }
-                                    }
-                                    .contextMenu {
-                                        Button {
-                                            viewingExercise = exercise
+                        ForEach(filteredExercises) { exercise in
+                            exerciseRow(exercise)
+                                .listRowBackground(
+                                    selectedExerciseIDs.contains(exercise.id)
+                                        ? IronlineTheme.accentSoft.opacity(0.45)
+                                        : IronlineTheme.background
+                                )
+                                .listRowSeparatorTint(IronlineTheme.hairline)
+                                .listRowInsets(EdgeInsets(
+                                    top: 10,
+                                    leading: IronlineTheme.spacingL,
+                                    bottom: 10,
+                                    trailing: IronlineTheme.spacingL
+                                ))
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    if exercise.isCustom {
+                                        Button(role: .destructive) {
+                                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
+                                            exercisePendingDelete = exercise
                                         } label: {
-                                            Label("View Details", systemImage: "info.circle")
+                                            Label("Delete", systemImage: "trash")
                                         }
 
-                                        if exercise.isCustom {
-                                            Button {
-                                                editingExercise = exercise
-                                            } label: {
-                                                Label("Edit Exercise", systemImage: "pencil")
-                                            }
-
-                                            Button(role: .destructive) {
-                                                exercisePendingDelete = exercise
-                                            } label: {
-                                                Label("Delete Exercise", systemImage: "trash")
-                                            }
+                                        Button {
+                                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                            editingExercise = exercise
+                                        } label: {
+                                            Label("Edit", systemImage: "pencil")
                                         }
+                                        .tint(IronlineTheme.info)
                                     }
-                            }
-                        } header: {
-                            HStack {
-                                Text(resultsHeaderText)
-                                    .font(IronlineTheme.captionLabel)
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                                Spacer()
-                                if mode.isMultiSelect && !selectedExerciseIDs.isEmpty {
-                                    Button("Clear Selection") {
-                                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                        selectedExerciseIDs.removeAll()
-                                    }
-                                    .font(IronlineTheme.captionLabel)
-                                    .foregroundStyle(IronlineTheme.accent)
                                 }
-                            }
-                            .textCase(nil)
+                                .contextMenu {
+                                    Button {
+                                        viewingExercise = exercise
+                                    } label: {
+                                        Label("View Details", systemImage: "info.circle")
+                                    }
+
+                                    if exercise.isCustom {
+                                        Button {
+                                            editingExercise = exercise
+                                        } label: {
+                                            Label("Edit Exercise", systemImage: "pencil")
+                                        }
+
+                                        Button(role: .destructive) {
+                                            exercisePendingDelete = exercise
+                                        } label: {
+                                            Label("Delete Exercise", systemImage: "trash")
+                                        }
+                                    }
+                                }
                         }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .contentMargins(.bottom, mode.isMultiSelect ? 96 : 24, for: .scrollContent)
+                    .contentMargins(.bottom, mode.isMultiSelect ? 92 : 24, for: .scrollContent)
                 }
             }
 
@@ -198,6 +184,13 @@ public struct ExerciseLibraryView: View {
         .navigationTitle(mode.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(mode.isPicker ? .inline : .large)
+        .searchable(
+            text: $searchText,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Search exercises"
+        )
+        #else
+        .searchable(text: $searchText, prompt: "Search exercises")
         #endif
         .toolbar {
             if mode.isPicker {
@@ -282,232 +275,150 @@ public struct ExerciseLibraryView: View {
         }
     }
 
-    private var resultsHeaderText: String {
-        let count = filteredExercises.count
-        let noun = count == 1 ? "exercise" : "exercises"
-        if mode.isMultiSelect && !selectedExerciseIDs.isEmpty {
-            return "\(count) \(noun) • \(selectedExerciseIDs.count) selected"
-        }
-        return "\(count) \(noun)"
-    }
+    // MARK: - Single Compact Filter Bar
 
-    private var searchAndFilterHeader: some View {
-        VStack(spacing: IronlineTheme.spacingS) {
-            HStack(spacing: IronlineTheme.spacingS) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(IronlineTheme.textTertiary)
-
-                TextField("Search exercises, muscles, equipment", text: $searchText)
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(IronlineTheme.textTertiary)
-                    }
-                    .accessibilityLabel("Clear search")
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: IronlineTheme.minTouchTarget)
-            .background(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                    .fill(IronlineTheme.surfaceInput)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                    .stroke(IronlineTheme.border, lineWidth: 1)
-            )
-            .padding(.horizontal, IronlineTheme.spacingL)
-            .padding(.top, IronlineTheme.spacingS)
-
+    private var compactFilterBar: some View {
+        VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: IronlineTheme.spacingS) {
-                    if hasActiveFilters {
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            searchText = ""
-                            selectedMuscle = nil
-                            selectedEquipment = nil
-                            customOnly = false
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                Text("Clear")
-                                    .font(IronlineTheme.captionLabel)
+                    // Muscle Menu Picker
+                    Menu {
+                        Picker("Muscle", selection: $selectedMuscle) {
+                            Text("All").tag(Optional<MuscleGroup>.none)
+                            Divider()
+                            ForEach(MuscleGroup.allCases) { muscle in
+                                Text(muscle.rawValue).tag(Optional(muscle))
                             }
-                            .foregroundStyle(IronlineTheme.danger)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 34)
-                            .background(
-                                Capsule()
-                                    .fill(IronlineTheme.dangerSoft)
-                            )
                         }
-                        .buttonStyle(.plain)
+                    } label: {
+                        filterMenuLabel(
+                            title: "Muscle: \(selectedMuscle?.shortName ?? "All")",
+                            isActive: selectedMuscle != nil
+                        )
+                    }
+                    .onChange(of: selectedMuscle) { _, _ in
+                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                     }
 
+                    // Equipment Menu Picker
+                    Menu {
+                        Picker("Equipment", selection: $selectedEquipment) {
+                            Text("All").tag(Optional<Equipment>.none)
+                            Divider()
+                            ForEach(Equipment.allCases) { equipment in
+                                Text(equipment.rawValue).tag(Optional(equipment))
+                            }
+                        }
+                    } label: {
+                        filterMenuLabel(
+                            title: "Equipment: \(selectedEquipment?.rawValue ?? "All")",
+                            isActive: selectedEquipment != nil
+                        )
+                    }
+                    .onChange(of: selectedEquipment) { _, _ in
+                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                    }
+
+                    // Custom Toggle Pill
                     Button {
                         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                         customOnly.toggle()
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "star.fill")
-                                .font(.system(size: 10, weight: .bold))
-                            Text("Custom (\(customCount))")
-                                .font(IronlineTheme.captionLabel)
-                        }
-                        .foregroundStyle(customOnly ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 34)
-                        .background(
-                            Capsule()
-                                .fill(customOnly ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(customOnly ? Color.clear : IronlineTheme.border, lineWidth: 1)
-                        )
+                        Text("Custom")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(customOnly ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
+                            .padding(.horizontal, 11)
+                            .frame(minHeight: 30)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(customOnly ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
+                            )
                     }
                     .buttonStyle(.plain)
 
-                    ForEach(MuscleGroup.allCases) { muscle in
-                        let isSelected = selectedMuscle == muscle
+                    // Clear button when filtered
+                    if hasActiveFilters {
                         Button {
                             HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            selectedMuscle = isSelected ? nil : muscle
+                            selectedMuscle = nil
+                            selectedEquipment = nil
+                            customOnly = false
                         } label: {
-                            Text(muscle.rawValue)
-                                .font(IronlineTheme.captionLabel)
-                                .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 34)
-                                .background(
-                                    Capsule()
-                                        .fill(isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(isSelected ? Color.clear : IronlineTheme.border, lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, IronlineTheme.spacingL)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: IronlineTheme.spacingS) {
-                    ForEach(Equipment.allCases) { equipment in
-                        let isSelected = selectedEquipment == equipment
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            selectedEquipment = isSelected ? nil : equipment
-                        } label: {
-                            Text(equipment.rawValue)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(isSelected ? IronlineTheme.background : IronlineTheme.textSecondary)
-                                .padding(.horizontal, 10)
+                            Text("Clear")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.danger)
+                                .padding(.horizontal, 8)
                                 .frame(minHeight: 30)
-                                .background(
-                                    Capsule()
-                                        .fill(isSelected ? IronlineTheme.info : IronlineTheme.surface)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(isSelected ? Color.clear : IronlineTheme.border, lineWidth: 1)
-                                )
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.vertical, IronlineTheme.spacingS)
             }
-            .padding(.bottom, IronlineTheme.spacingS)
 
-            Divider()
-                .overlay(IronlineTheme.border.opacity(0.6))
+            HairlineDivider()
         }
         .background(IronlineTheme.background)
     }
 
+    private func filterMenuLabel(title: String, isActive: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+        }
+        .foregroundStyle(isActive ? IronlineTheme.accent : IronlineTheme.textPrimary)
+        .padding(.horizontal, 11)
+        .frame(minHeight: 30)
+        .background(
+            Capsule(style: .continuous)
+                .fill(isActive ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated)
+        )
+    }
+
+    // MARK: - Flat Hairline Row
+
     private func exerciseRow(_ exercise: Exercise) -> some View {
         let isSelected = selectedExerciseIDs.contains(exercise.id)
+
         return Button {
             handleTap(on: exercise)
         } label: {
             HStack(spacing: IronlineTheme.spacingM) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                        .fill(isSelected ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated)
-                        .frame(width: 44, height: 44)
-                    Image(systemName: exercise.muscleGroup.iconName)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(isSelected ? IronlineTheme.accent : IronlineTheme.textSecondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(exercise.name)
-                            .font(IronlineTheme.cardTitle)
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(IronlineTheme.textPrimary)
                             .multilineTextAlignment(.leading)
-                            .lineLimit(2)
+                            .lineLimit(1)
 
                         if exercise.isCustom {
-                            InlineBadge(text: "Custom", color: IronlineTheme.accent)
+                            Circle()
+                                .fill(IronlineTheme.accentFill)
+                                .frame(width: 6, height: 6)
+                                .accessibilityHidden(true)
+
+                            Text("Custom")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.accent)
                         }
                     }
 
-                    HStack(spacing: 6) {
-                        Text(exercise.muscleGroup.rawValue)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                        Text("•")
-                            .foregroundStyle(IronlineTheme.textTertiary)
-                        Text(exercise.equipment.rawValue)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                        if exercise.defaultRestSeconds > 0 {
-                            Text("•")
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                            Text(UnitConverter.formatDuration(exercise.defaultRestSeconds))
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                        }
-                    }
-                    .lineLimit(1)
-
-                    if !exercise.secondaryMuscles.isEmpty {
-                        Text("Secondary: \(exercise.secondaryMuscles.map(\.shortName).joined(separator: ", "))")
-                            .font(.system(size: 11, weight: .regular))
-                            .foregroundStyle(IronlineTheme.textTertiary)
-                            .lineLimit(1)
-                    }
+                    Text("\(exercise.muscleGroup.rawValue) · \(exercise.equipment.rawValue)")
+                        .font(.caption)
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 8)
 
                 trailingAccessory(isSelected: isSelected)
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .fill(isSelected ? IronlineTheme.accentSoft.opacity(0.65) : IronlineTheme.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .stroke(isSelected ? IronlineTheme.accent.opacity(0.75) : IronlineTheme.border, lineWidth: 1)
-            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -519,22 +430,24 @@ public struct ExerciseLibraryView: View {
         switch mode {
         case .browse:
             Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(IronlineTheme.textTertiary)
         case .pickSingle:
             Image(systemName: "plus.circle.fill")
-                .font(.system(size: 24))
+                .font(.system(size: 22))
                 .foregroundStyle(IronlineTheme.accent)
         case .pickMultiple:
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: 22, weight: .medium))
                 .foregroundStyle(isSelected ? IronlineTheme.accent : IronlineTheme.borderStrong)
         }
     }
 
+    // MARK: - Multi-Select Footer
+
     private var multiSelectFooter: some View {
         VStack(spacing: 0) {
-            Divider().overlay(IronlineTheme.border)
+            HairlineDivider()
             HStack {
                 PrimaryActionButton(
                     title: selectedExerciseIDs.isEmpty
@@ -558,17 +471,19 @@ public struct ExerciseLibraryView: View {
         }
     }
 
+    // MARK: - Empty State
+
     private var emptyState: some View {
         EmptyStateView(
             icon: "dumbbell",
-            title: hasActiveFilters ? "No matching exercises" : "No exercises yet",
-            message: hasActiveFilters
+            title: hasActiveFiltersOrSearch ? "No matching exercises" : "No exercises yet",
+            message: hasActiveFiltersOrSearch
                 ? "Try clearing your search or filters, or create a custom exercise."
                 : "Create your first custom exercise to start building routines.",
-            actionTitle: hasActiveFilters ? "Clear Filters" : "New Custom Exercise",
+            actionTitle: hasActiveFiltersOrSearch ? "Clear Filters" : "New Custom Exercise",
             action: {
                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                if hasActiveFilters {
+                if hasActiveFiltersOrSearch {
                     searchText = ""
                     selectedMuscle = nil
                     selectedEquipment = nil
@@ -579,6 +494,8 @@ public struct ExerciseLibraryView: View {
             }
         )
     }
+
+    // MARK: - Actions
 
     private func handleTap(on exercise: Exercise) {
         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
@@ -638,117 +555,97 @@ private struct ExerciseDetailSheet: View {
         ZStack {
             IronlineTheme.background.ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
-                    CardContainer {
-                        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                            HStack(spacing: IronlineTheme.spacingM) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                                        .fill(IronlineTheme.accentSoft)
-                                        .frame(width: 52, height: 52)
-                                    Image(systemName: exercise.muscleGroup.iconName)
-                                        .font(.system(size: 22, weight: .semibold))
-                                        .foregroundStyle(IronlineTheme.accent)
-                                }
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(exercise.name)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(IronlineTheme.textPrimary)
 
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(exercise.name)
-                                        .font(IronlineTheme.sectionTitle)
-                                        .foregroundStyle(IronlineTheme.textPrimary)
-                                    HStack(spacing: 6) {
-                                        InlineBadge(text: exercise.muscleGroup.rawValue, color: IronlineTheme.accent)
-                                        InlineBadge(text: exercise.equipment.rawValue, color: IronlineTheme.info)
-                                        if exercise.isCustom {
-                                            InlineBadge(text: "Custom", color: IronlineTheme.warning)
-                                        }
-                                    }
-                                }
-                            }
+                        HStack(spacing: 6) {
+                            Text("\(exercise.muscleGroup.rawValue) · \(exercise.equipment.rawValue)")
+                                .font(.subheadline)
+                                .foregroundStyle(IronlineTheme.textSecondary)
 
-                            Divider().overlay(IronlineTheme.border)
-
-                            HStack {
-                                Label("Default Rest", systemImage: "timer")
-                                    .font(.subheadline)
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                                Spacer()
-                                Text(UnitConverter.formatDuration(exercise.defaultRestSeconds))
-                                    .font(IronlineTheme.tabularBody(.semibold))
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                            }
-
-                            if !exercise.secondaryMuscles.isEmpty {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("Secondary Muscles")
-                                        .font(IronlineTheme.captionLabel)
-                                        .foregroundStyle(IronlineTheme.textSecondary)
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 6) {
-                                            ForEach(exercise.secondaryMuscles) { muscle in
-                                                ChipTag(text: muscle.rawValue)
-                                            }
-                                        }
-                                    }
-                                }
+                            if exercise.isCustom {
+                                InlineBadge(text: "Custom", color: IronlineTheme.accent)
                             }
                         }
                     }
+                    .padding(.vertical, 2)
 
-                    CardContainer {
-                        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                            Text("Instructions & Notes")
-                                .font(IronlineTheme.cardTitle)
+                    HStack {
+                        Text("Default Rest")
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                        Spacer()
+                        Text(UnitConverter.formatDuration(exercise.defaultRestSeconds))
+                            .font(IronlineTheme.tabularBody(.semibold))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                    }
+
+                    if !exercise.secondaryMuscles.isEmpty {
+                        HStack {
+                            Text("Secondary")
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                            Spacer()
+                            Text(exercise.secondaryMuscles.map(\.rawValue).joined(separator: ", "))
+                                .font(.subheadline)
                                 .foregroundStyle(IronlineTheme.textPrimary)
-
-                            if exercise.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text("No instructions added yet.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(IronlineTheme.textTertiary)
-                            } else {
-                                Text(exercise.instructions)
-                                    .font(.body)
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    if exercise.isCustom {
-                        VStack(spacing: IronlineTheme.spacingS) {
-                            if let onEdit {
-                                SecondaryActionButton(title: "Edit Custom Exercise", icon: "pencil") {
-                                    HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                    onEdit()
-                                }
-                            }
-                            if let onDelete {
-                                Button(role: .destructive) {
-                                    HapticsManager.shared.destructive(enabled: hapticsEnabled)
-                                    onDelete()
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "trash")
-                                        Text("Delete Custom Exercise")
-                                            .fontWeight(.semibold)
-                                    }
-                                    .foregroundStyle(IronlineTheme.danger)
-                                    .frame(maxWidth: .infinity, minHeight: IronlineTheme.minTouchTarget)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                                            .fill(IronlineTheme.dangerSoft)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
+                                .multilineTextAlignment(.trailing)
                         }
                     }
                 }
-                .padding(IronlineTheme.spacingL)
+                .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
+
+                Section {
+                    if exercise.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("No instructions added yet.")
+                            .font(.subheadline)
+                            .foregroundStyle(IronlineTheme.textTertiary)
+                    } else {
+                        Text(exercise.instructions)
+                            .font(.body)
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } header: {
+                    Text("Instructions")
+                }
+                .listRowBackground(IronlineTheme.surface)
+
+                if exercise.isCustom {
+                    Section {
+                        if let onEdit {
+                            Button {
+                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                onEdit()
+                            } label: {
+                                Label("Edit Custom Exercise", systemImage: "pencil")
+                                    .foregroundStyle(IronlineTheme.textPrimary)
+                            }
+                        }
+
+                        if let onDelete {
+                            Button(role: .destructive) {
+                                HapticsManager.shared.destructive(enabled: hapticsEnabled)
+                                onDelete()
+                            } label: {
+                                Label("Delete Custom Exercise", systemImage: "trash")
+                                    .foregroundStyle(IronlineTheme.danger)
+                            }
+                        }
+                    }
+                    .listRowBackground(IronlineTheme.surface)
+                    .listRowSeparatorTint(IronlineTheme.hairline)
+                }
             }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
+            .scrollContentBackground(.hidden)
         }
-        .navigationTitle("Exercise Details")
+        .navigationTitle("Details")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -840,6 +737,7 @@ struct CreateEditExerciseSheet: View {
                     Text("Basics")
                 }
                 .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
 
                 Section {
                     LazyVGrid(
@@ -860,7 +758,7 @@ struct CreateEditExerciseSheet: View {
                                 Text(muscle.rawValue)
                                     .font(IronlineTheme.captionLabel)
                                     .foregroundStyle(selected ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                                    .frame(maxWidth: .infinity, minHeight: 36)
+                                    .frame(maxWidth: .infinity, minHeight: 34)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .fill(selected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
@@ -888,7 +786,7 @@ struct CreateEditExerciseSheet: View {
                                         .font(IronlineTheme.captionLabel)
                                         .foregroundStyle(selected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
                                         .padding(.horizontal, 12)
-                                        .frame(minHeight: 36)
+                                        .frame(minHeight: 34)
                                         .background(
                                             Capsule()
                                                 .fill(selected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
@@ -908,16 +806,17 @@ struct CreateEditExerciseSheet: View {
                     )
                     .font(IronlineTheme.tabularBody(.medium))
                 } header: {
-                    Text("Default Rest Timer")
+                    Text("Default Rest")
                 }
                 .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
 
                 Section {
-                    TextEditor(text: $instructions)
-                        .frame(minHeight: 110)
+                    TextField("Instructions or setup cues (optional)", text: $instructions, axis: .vertical)
+                        .lineLimit(3...6)
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
-                    Text("Instructions / Setup Cues")
+                    Text("Instructions")
                 }
                 .listRowBackground(IronlineTheme.surface)
             }
