@@ -207,25 +207,37 @@ public struct RestTimerBar: View {
                 HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
                 onExpand()
             } label: {
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(isRunning ? "Rest" : "Rest · Paused")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isRunning ? IronlineTheme.textTertiary : IronlineTheme.warning)
+                        .textCase(.uppercase)
+                        .tracking(0.4)
+                        .lineLimit(1)
+
                     Text(UnitConverter.formatCountdown(snapshot.remainingSeconds))
-                        .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(isRunning ? IronlineTheme.textPrimary : IronlineTheme.warning)
                         .contentTransition(.numericText())
-                    if !isRunning {
-                        Text("Paused")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(IronlineTheme.warning)
-                    }
                 }
                 .frame(minHeight: IronlineTheme.minTouchTarget, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Open rest timer, \(UnitConverter.formatCountdown(snapshot.remainingSeconds)) remaining")
+            .accessibilityLabel(
+                isRunning
+                    ? "Open rest timer, \(UnitConverter.formatCountdown(snapshot.remainingSeconds)) remaining"
+                    : "Open rest timer, paused, \(UnitConverter.formatCountdown(snapshot.remainingSeconds)) remaining"
+            )
             .accessibilityIdentifier("timer.countdown")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 10)
+
+            Rectangle()
+                .fill(IronlineTheme.hairline)
+                .frame(width: 1, height: 22)
+                .padding(.trailing, 4)
+                .accessibilityHidden(true)
 
             Button {
                 adjust(by: -15, now: now)

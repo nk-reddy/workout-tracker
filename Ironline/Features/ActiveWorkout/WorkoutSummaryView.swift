@@ -194,8 +194,11 @@ public struct WorkoutSummaryView: View {
     // MARK: - PR Highlights (only when achieved)
 
     private var prSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+        VStack(alignment: .leading, spacing: 0) {
             SectionHeader("Personal records", subtitle: "\(achievedPRs.count) set\(achievedPRs.count == 1 ? "" : "s")")
+                .padding(.bottom, IronlineTheme.spacingS)
+
+            HairlineDivider()
 
             VStack(spacing: 0) {
                 ForEach(Array(achievedPRs.enumerated()), id: \.offset) { index, item in
@@ -227,19 +230,20 @@ public struct WorkoutSummaryView: View {
                     }
                 }
             }
-            .padding(.horizontal, IronlineTheme.spacingM)
-            .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
         }
     }
 
     // MARK: - Previous Session Comparison (only when exists)
 
     private func comparisonSection(_ comparison: SessionComparison) -> some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+        VStack(alignment: .leading, spacing: 0) {
             SectionHeader(
                 "vs previous",
                 subtitle: comparison.previousDate.formatted(date: .abbreviated, time: .omitted)
             )
+            .padding(.bottom, IronlineTheme.spacingS)
+
+            HairlineDivider()
 
             HStack(spacing: IronlineTheme.spacingM) {
                 comparisonItem(
@@ -259,8 +263,6 @@ public struct WorkoutSummaryView: View {
                 )
             }
             .padding(.vertical, 12)
-            .padding(.horizontal, IronlineTheme.spacingM)
-            .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
         }
     }
 
@@ -282,14 +284,17 @@ public struct WorkoutSummaryView: View {
     // MARK: - Hairline-Separated Exercise Summary
 
     private var exercisesSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+        VStack(alignment: .leading, spacing: 0) {
             SectionHeader("Exercises")
+                .padding(.bottom, IronlineTheme.spacingS)
+
+            HairlineDivider()
 
             if performedExercises.isEmpty {
                 Text("No completed sets recorded.")
                     .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
-                    .padding(.vertical, IronlineTheme.spacingS)
+                    .padding(.vertical, IronlineTheme.spacingM)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(performedExercises.enumerated()), id: \.element.id) { index, ex in
@@ -309,10 +314,15 @@ public struct WorkoutSummaryView: View {
                             }
                             Spacer(minLength: 8)
                             if let best = bestSet {
-                                Text(formatSetSummary(best, equipment: ex.equipment))
-                                    .font(.subheadline.weight(.semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(IronlineTheme.textPrimary)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text("Best")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(IronlineTheme.textTertiary)
+                                    Text(formatSetSummary(best, equipment: ex.equipment))
+                                        .font(.subheadline.weight(.semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(IronlineTheme.textPrimary)
+                                }
                             }
                         }
                         .padding(.vertical, 12)
@@ -322,8 +332,6 @@ public struct WorkoutSummaryView: View {
                         }
                     }
                 }
-                .padding(.horizontal, IronlineTheme.spacingM)
-                .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
             }
         }
     }
@@ -335,7 +343,7 @@ public struct WorkoutSummaryView: View {
             SectionHeader("Notes")
 
             TextField(
-                "How did the session feel?",
+                "Add workout note (optional)",
                 text: Binding(
                     get: { session.notes },
                     set: {
@@ -345,14 +353,15 @@ public struct WorkoutSummaryView: View {
                 ),
                 axis: .vertical
             )
-            .lineLimit(3...6)
+            .lineLimit(1...5)
             .font(.subheadline)
             .foregroundStyle(IronlineTheme.textPrimary)
-            .padding(IronlineTheme.spacingM)
-            .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .strokeBorder(IronlineTheme.border, lineWidth: 0.75)
+            .padding(.horizontal, IronlineTheme.spacingM)
+            .padding(.vertical, 12)
+            .frame(minHeight: 44, alignment: .leading)
+            .background(
+                IronlineTheme.surfaceInput,
+                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
             )
         }
     }

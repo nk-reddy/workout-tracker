@@ -8,7 +8,7 @@ public enum IronlineTheme {
     // MARK: - Brand Accent (Burnished Copper — Warm, Restrained, Crafted)
 
     public static let accent = Color.adaptive(dark: 0xD9743B, light: 0xA34818)
-    public static let accentFill = Color.adaptive(dark: 0xD9743B, light: 0xB8541E)
+    public static let accentFill = Color.adaptive(dark: 0xD9743B, light: 0xA34818)
     /// High-contrast ink for primary copper buttons (dark obsidian on #D9743B; white on #B8541E).
     public static let accentInk = Color.adaptive(dark: 0x111113, light: 0xFFFFFF)
     public static let accentSoft = Color.adaptive(dark: 0x261C16, light: 0xF5EBE4)
@@ -35,7 +35,7 @@ public enum IronlineTheme {
 
     public static let success = Color.adaptive(dark: 0x3BA572, light: 0x1F7A4F)
     public static let successSoft = Color.adaptive(dark: 0x152720, light: 0xE3F2EB)
-    public static let warning = Color.adaptive(dark: 0xD89B3C, light: 0x9E6608)
+    public static let warning = Color.adaptive(dark: 0xD89B3C, light: 0x935E06)
     public static let warningSoft = Color.adaptive(dark: 0x292114, light: 0xFBF1DF)
     public static let danger = Color.adaptive(dark: 0xD95C5C, light: 0xB83B3B)
     public static let dangerSoft = Color.adaptive(dark: 0x2A1818, light: 0xFBE9E9)

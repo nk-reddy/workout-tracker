@@ -229,4 +229,47 @@ final class IronlineUITests: XCTestCase {
         startPushWorkout()
         capture("18_Active_Workout_Light")
     }
+
+    func testPopulatedStateScreenshots() {
+        app.terminate()
+        let populated = XCUIApplication()
+        populated.launchArguments = ["-UITesting", "-UITestingPopulated"]
+        populated.launch()
+
+        XCTAssertTrue(populated.navigationBars["Workout"].waitForExistence(timeout: 5))
+        capture("20_Populated_Workout_Home")
+
+        // Start next routine (Legs) and verify Prev column shows real history (e.g. 225 × 6)
+        let startNext = populated.buttons["workout.startNext"].firstMatch
+        if startNext.waitForExistence(timeout: 3) {
+            startNext.tap()
+            XCTAssertTrue(populated.buttons["active.finish"].waitForExistence(timeout: 5))
+            capture("21_Populated_Active_Workout_Prev")
+            populated.buttons["active.minimize"].tap()
+        }
+
+        populated.tabBars.buttons["History"].tap()
+        if !populated.navigationBars["History"].waitForExistence(timeout: 3) {
+            populated.tabBars.buttons["History"].tap()
+        }
+        XCTAssertTrue(populated.buttons["Calendar"].waitForExistence(timeout: 5))
+        capture("22_Populated_History_Log")
+
+        populated.buttons["Calendar"].tap()
+        sleep(1)
+        capture("23_Populated_History_Calendar")
+
+        populated.buttons["Progress"].tap()
+        XCTAssertTrue(populated.staticTexts["Consistency"].waitForExistence(timeout: 5))
+        sleep(1)
+        capture("24_Populated_Progress")
+
+        let bench = populated.staticTexts["Barbell Bench Press"].firstMatch
+        if bench.waitForExistence(timeout: 3) {
+            bench.tap()
+            XCTAssertTrue(populated.navigationBars["Barbell Bench Press"].waitForExistence(timeout: 5))
+            sleep(1)
+            capture("25_Populated_Exercise_Progression")
+        }
+    }
 }

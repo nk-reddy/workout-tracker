@@ -573,13 +573,16 @@ private struct LoggedSetRow: View {
             TextField(
                 "",
                 text: $weightText,
-                prompt: Text(weightPlaceholder).foregroundStyle(IronlineTheme.textTertiary)
+                prompt: Text(weightPlaceholder)
+                    .font(.system(.callout, design: .rounded).weight(.regular))
+                    .italic()
+                    .foregroundStyle(IronlineTheme.textTertiary)
             )
             #if os(iOS)
             .keyboardType(.decimalPad)
             #endif
             .multilineTextAlignment(.center)
-            .font(IronlineTheme.tabularBody(.semibold))
+            .font(IronlineTheme.tabularBody(.bold))
             .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.textSecondary : IronlineTheme.textPrimary)
             .frame(width: 74, height: 38)
             .background(
@@ -610,13 +613,16 @@ private struct LoggedSetRow: View {
             TextField(
                 "",
                 text: $repsText,
-                prompt: Text("0").foregroundStyle(IronlineTheme.textTertiary)
+                prompt: Text("0")
+                    .font(.system(.callout, design: .rounded).weight(.regular))
+                    .italic()
+                    .foregroundStyle(IronlineTheme.textTertiary)
             )
             #if os(iOS)
             .keyboardType(.numberPad)
             #endif
             .multilineTextAlignment(.center)
-            .font(IronlineTheme.tabularBody(.semibold))
+            .font(IronlineTheme.tabularBody(.bold))
             .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.textSecondary : IronlineTheme.textPrimary)
             .frame(width: 62, height: 38)
             .background(
@@ -670,10 +676,6 @@ private struct LoggedSetRow: View {
             .accessibilityIdentifier("set.complete.\(loggedSet.sessionExercise?.sortOrder ?? 0).\(loggedSet.setNumber)")
         }
         .padding(.horizontal, IronlineTheme.spacingS)
-        .background(
-            isHighlighted ? IronlineTheme.accentSoft.opacity(0.35) : Color.clear,
-            in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-        )
         .overlay(alignment: .leading) {
             if isHighlighted {
                 Capsule(style: .continuous)
@@ -694,7 +696,7 @@ private struct LoggedSetRow: View {
         switch loggedSet.setType {
         case .working:
             label = "\(workingSetIndex)"
-            textColor = loggedSet.isCompleted ? IronlineTheme.textTertiary : (isNextUp ? IronlineTheme.accent : IronlineTheme.textSecondary)
+            textColor = loggedSet.isCompleted ? IronlineTheme.textSecondary : (isNextUp ? IronlineTheme.accent : IronlineTheme.textSecondary)
             bgColor = .clear
         case .warmup:
             label = "W"

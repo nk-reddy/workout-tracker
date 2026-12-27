@@ -89,5 +89,8 @@ private struct IronlineRootContainer: View {
         didSeed = true
         let prefs = WorkoutSessionService.fetchPreferences(context: modelContext)
         SeedLibrary.seedIfNeeded(context: modelContext, preferences: prefs)
+        #if DEBUG
+        DebugPreviewFixtures.seedPopulatedHistoryIfRequested(context: modelContext)
+        #endif
     }
 }

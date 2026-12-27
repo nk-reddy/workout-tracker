@@ -55,7 +55,6 @@ public struct TodayView: View {
             from: splits,
             history: completedSessions
         )
-        // If the suggested routine is already active, preview the next routine in rotation after it.
         if let active = activeSession,
            let suggested,
            active.sourceDayID == suggested.id {
@@ -112,30 +111,30 @@ public struct TodayView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
+            VStack(alignment: .leading, spacing: 28) {
                 if let activeSession {
-                    activeWorkoutCard(activeSession)
+                    activeMasthead(activeSession)
                 } else {
-                    upNextFocalCard
+                    idleMasthead
                 }
 
                 routinesSection
             }
             .padding(.horizontal, IronlineTheme.spacingL)
-            .padding(.top, IronlineTheme.spacingS)
+            .padding(.top, IronlineTheme.spacingM)
             .padding(.bottom, 112)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle("Workout")
-        .navigationBarTitleDisplayMode(.large)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
-    // MARK: - Active Workout Card
+    // MARK: - Top Zone: Borderless Active Masthead
 
-    private func activeWorkoutCard(_ session: WorkoutSession) -> some View {
-        let shape = RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous)
-
-        return TimelineView(.periodic(from: .now, by: 1)) { context in
+    private func activeMasthead(_ session: WorkoutSession) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
             let elapsed = session.durationSeconds(at: now)
             let timer = RestTimerEngine.snapshot(for: session, now: now)
@@ -143,64 +142,52 @@ public struct TodayView: View {
             let completedSets = session.completedSetCount
             let progress = totalSets > 0 ? Double(completedSets) / Double(totalSets) : 0
 
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                HStack(spacing: IronlineTheme.spacingS) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
                     HStack(spacing: 6) {
                         Circle()
                             .fill(IronlineTheme.accent)
-                            .frame(width: 7, height: 7)
-                        Text("In progress")
-                            .font(.subheadline.weight(.medium))
+                            .frame(width: 6, height: 6)
+                        Text("IN PROGRESS")
+                            .font(.system(size: 11, weight: .semibold))
+                            .tracking(0.6)
                             .foregroundStyle(IronlineTheme.accent)
                     }
 
                     Spacer(minLength: IronlineTheme.spacingS)
 
-                    if timer.status == .running {
-                        Text("Rest \(UnitConverter.formatCountdown(timer.remainingSeconds))")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
-                            .foregroundStyle(IronlineTheme.accent)
-                    } else if timer.status == .paused {
-                        Text("Paused \(UnitConverter.formatCountdown(timer.remainingSeconds))")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
-                            .foregroundStyle(IronlineTheme.warning)
-                    } else if timer.status == .finished {
-                        Text("Rest done")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(IronlineTheme.success)
-                    }
+                    mastheadClock(elapsed: elapsed, timer: timer)
                 }
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(session.name.isEmpty ? "In progress" : session.name)
-                        .font(.title2.weight(.bold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .lineLimit(1)
 
-                    Text("\(UnitConverter.formatDuration(elapsed)) · \(completedSets) of \(totalSets) sets")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(IronlineTheme.textSecondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressBarView(
+                            progress: progress,
+                            height: 2,
+                            tint: IronlineTheme.accentFill,
+                            trackColor: IronlineTheme.hairline
+                        )
+
+                        Text("\(completedSets) of \(totalSets) sets")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    }
                 }
 
-                ProgressBarView(
-                    progress: progress,
-                    height: 3,
-                    tint: IronlineTheme.accentFill,
-                    trackColor: IronlineTheme.border
-                )
-
-                PrimaryActionButton("Resume Workout", icon: "play.fill") {
+                PrimaryActionButton("Resume Workout", icon: "play.fill", minHeight: 50) {
                     HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                     onResumeActive(session)
                 }
                 .accessibilityIdentifier("workout.resumeActive")
                 .padding(.top, 2)
             }
-            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(IronlineTheme.surface))
-            .overlay(shape.strokeBorder(IronlineTheme.accent.opacity(0.35), lineWidth: 0.75))
-            .contentShape(shape)
+            .contentShape(Rectangle())
             .onTapGesture {
                 HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                 onResumeActive(session)
@@ -208,47 +195,78 @@ public struct TodayView: View {
         }
     }
 
-    // MARK: - Next Up Focal Card (Idle State)
+    private func mastheadClock(elapsed: Int, timer: RestTimerSnapshot) -> some View {
+        HStack(spacing: 5) {
+            Text(UnitConverter.formatDuration(elapsed))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(IronlineTheme.textSecondary)
+
+            switch timer.status {
+            case .running:
+                Text("·")
+                    .font(.subheadline)
+                    .foregroundStyle(IronlineTheme.textTertiary)
+                Text("Rest \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(IronlineTheme.accent)
+            case .paused:
+                Text("·")
+                    .font(.subheadline)
+                    .foregroundStyle(IronlineTheme.textTertiary)
+                Text("Paused \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(IronlineTheme.warning)
+            case .finished:
+                Text("·")
+                    .font(.subheadline)
+                    .foregroundStyle(IronlineTheme.textTertiary)
+                Text("Rest done")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.success)
+            case .idle:
+                EmptyView()
+            }
+        }
+        .lineLimit(1)
+        .layoutPriority(1)
+    }
+
+    // MARK: - Top Zone: Borderless Idle Masthead
 
     @ViewBuilder
-    private var upNextFocalCard: some View {
-        let shape = RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous)
-
+    private var idleMasthead: some View {
         if let day = nextDay {
             let splitName = day.split?.name ?? activeSplit?.name
 
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
-                    eyebrowText(splitName: splitName)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
+                        eyebrowText(splitName: splitName)
+                            .lineLimit(1)
 
-                    Spacer(minLength: IronlineTheme.spacingS)
+                        Spacer(minLength: IronlineTheme.spacingS)
 
-                    if rotationDayCount > 1 {
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                            WorkoutSessionService.skipRotationDay(day, in: splits)
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                rotationRevision += 1
+                        if rotationDayCount > 1 {
+                            Button {
+                                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                                WorkoutSessionService.skipRotationDay(day, in: splits)
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    rotationRevision += 1
+                                }
+                            } label: {
+                                Text("Skip")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(IronlineTheme.textSecondary)
+                                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                                    .contentShape(Rectangle())
                             }
-                        } label: {
-                            Text("Skip")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                                .padding(.vertical, 6)
-                                .padding(.leading, 8)
-                                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                                .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("workout.skipRotation")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("workout.skipRotation")
                     }
-                }
 
-                VStack(alignment: .leading, spacing: 5) {
                     Text(day.name)
-                        .font(.title2.weight(.bold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .lineLimit(1)
 
@@ -258,18 +276,14 @@ public struct TodayView: View {
                         .lineLimit(1)
                 }
 
-                PrimaryActionButton("Start \(day.name)", icon: "play.fill") {
+                PrimaryActionButton("Start \(day.name)", icon: "play.fill", minHeight: 50) {
                     HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                     onStartDay(day)
                 }
                 .accessibilityIdentifier("workout.startNext")
-                .padding(.top, 4)
             }
-            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(IronlineTheme.surface))
-            .overlay(shape.strokeBorder(IronlineTheme.border, lineWidth: 1))
-            .contentShape(shape)
+            .contentShape(Rectangle())
             .onTapGesture {
                 HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                 onStartDay(day)
@@ -285,8 +299,6 @@ public struct TodayView: View {
                 HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                 onStartEmpty()
             }
-            .background(shape.fill(IronlineTheme.surface))
-            .overlay(shape.strokeBorder(IronlineTheme.border, lineWidth: 1))
         }
     }
 
@@ -294,46 +306,54 @@ public struct TodayView: View {
     private func eyebrowText(splitName: String?) -> some View {
         if let splitName, !splitName.isEmpty, splitName != primarySplit?.name {
             HStack(spacing: 5) {
-                Text(splitName)
+                Text(splitName.uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.6)
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .lineLimit(1)
                 Text("·")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(IronlineTheme.textTertiary)
                     .layoutPriority(1)
-                Text("Next")
+                Text("UP NEXT")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.6)
                     .foregroundStyle(IronlineTheme.accent)
                     .layoutPriority(1)
             }
         } else {
-            Text("Next")
+            Text("UP NEXT")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.6)
                 .foregroundStyle(IronlineTheme.accent)
         }
     }
 
-    // MARK: - Routines Section
+    // MARK: - Bottom Zone: Complete Flat Split Roster
 
     @ViewBuilder
     private var routinesSection: some View {
         if hasRoutinesListContent || nextDay != nil || activeSession != nil {
             VStack(alignment: .leading, spacing: 0) {
+                HairlineDivider()
+
                 if !primaryDays.isEmpty, let split = primarySplit {
                     splitHeader(split)
+                        .padding(.top, 20)
                 }
-
-                HairlineDivider()
 
                 ForEach(primaryDays) { day in
                     routineRow(day)
                     HairlineDivider()
                 }
 
-                if !otherSplits.isEmpty {
-                    otherSplitsRow
+                if nextDay != nil || activeSession != nil {
+                    emptyWorkoutRow
                     HairlineDivider()
                 }
 
-                if nextDay != nil || activeSession != nil {
-                    emptyWorkoutRow
+                if !otherSplits.isEmpty {
+                    otherSplitsRow
                     HairlineDivider()
                 }
             }
@@ -370,14 +390,14 @@ public struct TodayView: View {
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.semibold))
                 }
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(IronlineTheme.textSecondary)
                 .padding(.bottom, IronlineTheme.spacingS)
                 .contentShape(Rectangle())
             }
         } else {
             Text(split.name)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(IronlineTheme.textSecondary)
                 .padding(.bottom, IronlineTheme.spacingS)
         }
@@ -388,8 +408,8 @@ public struct TodayView: View {
         let countText = exerciseCount == 1 ? "1 exercise" : "\(exerciseCount) exercises"
         let isInProgress = activeSession?.sourceDayID == day.id
         let isNext = activeSession == nil && !isInProgress && nextDay?.id == day.id
-        let statusText: String? = isInProgress ? "In progress" : (isNext ? "Next" : nil)
-        let accessibilityText = statusText.map { "\(day.name), \($0), \(countText)" } ?? "\(day.name), \(countText)"
+        let statusLabel: String? = isInProgress ? "Active" : (isNext ? "Next" : nil)
+        let accessibilityText = statusLabel.map { "\(day.name), \($0), \(countText)" } ?? "\(day.name), \(countText)"
 
         return Button {
             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
@@ -400,22 +420,26 @@ public struct TodayView: View {
             }
         } label: {
             HStack(spacing: IronlineTheme.spacingM) {
-                HStack(spacing: IronlineTheme.spacingS) {
-                    Text(day.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                        .lineLimit(1)
+                HStack(spacing: 8) {
+                    if let statusLabel {
+                        Circle()
+                            .fill(IronlineTheme.accent)
+                            .frame(width: 6, height: 6)
 
-                    if let statusText {
-                        Text(statusText)
-                            .font(IronlineTheme.captionLabel)
+                        Text(day.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                            .lineLimit(1)
+
+                        Text(statusLabel)
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(IronlineTheme.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(
-                                Capsule().fill(IronlineTheme.accentSoft)
-                            )
                             .layoutPriority(1)
+                    } else {
+                        Text(day.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                            .lineLimit(1)
                     }
                 }
 
@@ -423,11 +447,11 @@ public struct TodayView: View {
 
                 Text(countText)
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .foregroundStyle(IronlineTheme.textTertiary)
 
                 Image(systemName: "play.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle((isNext || isInProgress) ? IronlineTheme.accent : IronlineTheme.textTertiary)
+                    .foregroundStyle(IronlineTheme.textTertiary)
             }
             .padding(.vertical, 14)
             .frame(minHeight: 50)
@@ -436,6 +460,29 @@ public struct TodayView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("workout.routine.\(day.name)")
+    }
+
+    private var emptyWorkoutRow: some View {
+        Button {
+            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+            onStartEmpty()
+        } label: {
+            HStack(spacing: IronlineTheme.spacingM) {
+                Image(systemName: "plus")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(IronlineTheme.textSecondary)
+
+                Text("Empty workout")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+
+                Spacer()
+            }
+            .padding(.vertical, 14)
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var otherSplitsRow: some View {
@@ -472,29 +519,6 @@ public struct TodayView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Other splits, \(names)")
-    }
-
-    private var emptyWorkoutRow: some View {
-        Button {
-            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-            onStartEmpty()
-        } label: {
-            HStack(spacing: IronlineTheme.spacingM) {
-                Image(systemName: "plus")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-
-                Text("Empty workout")
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-
-                Spacer()
-            }
-            .padding(.vertical, 14)
-            .frame(minHeight: 50)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Helpers

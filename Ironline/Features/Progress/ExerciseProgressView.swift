@@ -102,7 +102,7 @@ public struct ExerciseProgressView: View {
                 historySection(points: points, equipment: currentSummary?.equipment)
             }
             .padding(.top, IronlineTheme.spacingS)
-            .padding(.bottom, 104)
+            .padding(.bottom, 48)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle(exerciseName)
@@ -110,6 +110,7 @@ public struct ExerciseProgressView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.hidden, for: .tabBar)
         #endif
+        .hidesActiveMiniBar(true)
     }
 
     // MARK: - Calm Borderless KPI Row
@@ -161,129 +162,143 @@ public struct ExerciseProgressView: View {
 
     private func chartSection(points: [ExerciseHistoryPoint]) -> some View {
         let isSinglePoint = points.count == 1
-        return VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            Picker("Metric", selection: $selectedMetric) {
-                ForEach(Metric.allCases) { metric in
-                    Text(metric.rawValue).tag(metric)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            HStack(spacing: 4) {
-                ForEach(TimeRange.allCases) { range in
-                    Button {
-                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                        selectedRange = range
-                    } label: {
-                        Text(range.rawValue)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(selectedRange == range ? IronlineTheme.accent : IronlineTheme.textSecondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(selectedRange == range ? IronlineTheme.accentSoft : Color.clear)
-                            )
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
+                Picker("Metric", selection: $selectedMetric) {
+                    ForEach(Metric.allCases) { metric in
+                        Text(metric.rawValue).tag(metric)
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer()
-                Text(metricUnitLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(IronlineTheme.textTertiary)
-            }
+                .pickerStyle(.segmented)
 
-            if points.isEmpty {
-                Text("No sessions logged for this exercise in the selected range.")
-                    .font(.subheadline)
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, IronlineTheme.spacingXL)
-            } else {
-                VStack(spacing: IronlineTheme.spacingS) {
-                    Chart(points) { point in
-                        let value = metricValue(for: point)
-                        AreaMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.rawValue, value)
-                        )
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [
-                                    IronlineTheme.accentFill.opacity(0.18),
-                                    IronlineTheme.accentFill.opacity(0.01)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .interpolationMethod(.catmullRom)
-
-                        LineMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.rawValue, value)
-                        )
-                        .foregroundStyle(IronlineTheme.accentFill)
-                        .lineStyle(StrokeStyle(lineWidth: 2.25, lineCap: .round))
-                        .interpolationMethod(.catmullRom)
-
-                        PointMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.rawValue, value)
-                        )
-                        .foregroundStyle(IronlineTheme.accentFill)
-                        .symbolSize(isSinglePoint ? 56 : 28)
-                    }
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .chartYAxis {
-                        AxisMarks(position: .leading) { _ in
-                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                                .foregroundStyle(IronlineTheme.hairline)
-                            AxisValueLabel()
-                                .foregroundStyle(IronlineTheme.textTertiary)
+                HStack(spacing: 4) {
+                    ForEach(TimeRange.allCases) { range in
+                        Button {
+                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                            selectedRange = range
+                        } label: {
+                            Text(range.rawValue)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(selectedRange == range ? IronlineTheme.accent : IronlineTheme.textSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(selectedRange == range ? IronlineTheme.accentSoft : Color.clear)
+                                )
                         }
+                        .buttonStyle(.plain)
                     }
-                    .chartXAxis {
+                    Spacer()
+                    Text(metricUnitLabel)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                }
+
+                if points.isEmpty {
+                    Text("No sessions logged for this exercise in the selected range.")
+                        .font(.subheadline)
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, IronlineTheme.spacingXL)
+                } else {
+                    let values = points.map { metricValue(for: $0) }
+                    let rawMin = values.min() ?? 0
+                    let rawMax = values.max() ?? 1
+                    let spread = max(rawMax - rawMin, selectedMetric == .reps ? 2 : 10)
+                    let pad = max(selectedMetric == .reps ? 1 : 5, spread * 0.25)
+                    let step: Double = selectedMetric == .reps ? 1 : 5
+                    let yLower = max(0, (floor((rawMin - pad) / step) * step))
+                    let yUpper = max(yLower + step, ceil((rawMax + pad) / step) * step)
+
+                    VStack(spacing: IronlineTheme.spacingS) {
+                        Chart(points) { point in
+                            let value = metricValue(for: point)
+                            AreaMark(
+                                x: .value("Date", point.date),
+                                yStart: .value("Base", yLower),
+                                yEnd: .value(selectedMetric.rawValue, value)
+                            )
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [
+                                        IronlineTheme.accentFill.opacity(0.18),
+                                        IronlineTheme.accentFill.opacity(0.01)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .interpolationMethod(.catmullRom)
+
+                            LineMark(
+                                x: .value("Date", point.date),
+                                y: .value(selectedMetric.rawValue, value)
+                            )
+                            .foregroundStyle(IronlineTheme.accentFill)
+                            .lineStyle(StrokeStyle(lineWidth: 2.25, lineCap: .round))
+                            .interpolationMethod(.catmullRom)
+
+                            PointMark(
+                                x: .value("Date", point.date),
+                                y: .value(selectedMetric.rawValue, value)
+                            )
+                            .foregroundStyle(IronlineTheme.accentFill)
+                            .symbolSize(isSinglePoint ? 56 : 28)
+                        }
+                        .chartYScale(domain: yLower...yUpper)
+                        .chartPlotStyle { plot in
+                            plot
+                                .padding(.leading, 4)
+                                .padding(.trailing, 14)
+                        }
+                        .chartYAxis {
+                            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+                                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                                    .foregroundStyle(IronlineTheme.hairline)
+                                AxisValueLabel()
+                                    .foregroundStyle(IronlineTheme.textTertiary)
+                            }
+                        }
+                        .chartXAxis {
+                            if isSinglePoint, let onlyPoint = points.first {
+                                AxisMarks(values: [onlyPoint.date]) { _ in
+                                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                                        .foregroundStyle(IronlineTheme.textSecondary)
+                                }
+                            } else {
+                                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                                    AxisValueLabel(
+                                        format: .dateTime.month(.abbreviated).day(),
+                                        collisionResolution: .greedy
+                                    )
+                                    .foregroundStyle(IronlineTheme.textSecondary)
+                                }
+                            }
+                        }
+                        .frame(height: 220)
+
                         if isSinglePoint, let onlyPoint = points.first {
-                            AxisMarks(values: [onlyPoint.date]) { _ in
-                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            HStack(spacing: IronlineTheme.spacingXS) {
+                                Text(onlyPoint.date.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.caption.weight(.medium))
                                     .foregroundStyle(IronlineTheme.textSecondary)
+                                Text("·")
+                                    .font(.caption)
+                                    .foregroundStyle(IronlineTheme.textTertiary)
+                                Text("Log another session to chart your trend")
+                                    .font(.caption)
+                                    .foregroundStyle(IronlineTheme.textTertiary)
                             }
-                        } else {
-                            AxisMarks { _ in
-                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                            }
-                        }
-                    }
-                    .frame(height: 220)
-
-                    if isSinglePoint, let onlyPoint = points.first {
-                        HStack(spacing: IronlineTheme.spacingXS) {
-                            Text(onlyPoint.date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                            Text("·")
-                                .font(.caption)
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                            Text("Log another session to chart your trend")
-                                .font(.caption)
-                                .foregroundStyle(IronlineTheme.textTertiary)
                         }
                     }
                 }
             }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingL)
+
+            HairlineDivider()
         }
-        .padding(IronlineTheme.spacingM)
-        .background(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                .fill(IronlineTheme.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
-        )
-        .padding(.horizontal, IronlineTheme.spacingL)
     }
 
     // MARK: - Hairline-Separated Session History
@@ -334,6 +349,15 @@ public struct ExerciseProgressView: View {
             .padding(.horizontal, IronlineTheme.spacingL)
 
             VStack(spacing: 0) {
+                let ordinals: [UUID: Int] = {
+                    var map: [UUID: Int] = [:]
+                    var count = 0
+                    for s in point.sets where s.setType != .warmup {
+                        count += 1
+                        map[s.id] = count
+                    }
+                    return map
+                }()
                 ForEach(Array(point.sets.enumerated()), id: \.element.id) { setIndex, set in
                     let loadLabel: String = {
                         if equipment == .bodyweight && set.weightKg <= 0 {
@@ -343,7 +367,7 @@ public struct ExerciseProgressView: View {
                     }()
 
                     HStack(spacing: IronlineTheme.spacingM) {
-                        Text(set.setType.badge ?? "\(set.setNumber)")
+                        Text(set.setType.badge ?? "\(ordinals[set.id] ?? set.setNumber)")
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(
                                 set.setType == .warmup ? IronlineTheme.warning : IronlineTheme.textTertiary
