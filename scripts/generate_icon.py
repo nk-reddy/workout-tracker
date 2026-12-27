@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Generate a minimalist opaque 1024x1024 Ironline AppIcon.png using only Python stdlib.
 
-Flat Warm Obsidian (#111113) background with a crisp 2-color geometric barbell mark:
-a single warm off-white horizontal bar (#F4F2EE) and two symmetric Burnished Copper
-weight plates (#D9743B). Zero gradients, shadows, glows, bevels, or decorative rings.
+Flat Warm Obsidian (#111113) background with a bold, sharp Burnished Copper (#D9743B)
+architectural I-beam mark. Zero gradients, shadows, glows, bevels, or decorative rings.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return lo if v < lo else (hi if v > hi else v)
 
 
-def sd_rounded_box(px: float, py: float, cx: float, cy: float, hx: float, hy: float, r: float) -> float:
+def sd_box(px: float, py: float, cx: float, cy: float, hx: float, hy: float, r: float = 0.0) -> float:
     dx = abs(px - cx) - (hx - r)
     dy = abs(py - cy) - (hy - r)
     outside = math.hypot(max(dx, 0.0), max(dy, 0.0))
@@ -52,7 +51,7 @@ def blend(
     )
 
 
-def coverage(sd: float, aa: float = 1.25) -> float:
+def coverage(sd: float, aa: float = 1.2) -> float:
     return clamp(0.5 - sd / aa)
 
 
@@ -84,21 +83,17 @@ def render_icon() -> bytes:
     cy = HEIGHT * 0.5
 
     # Exact Ironline Warm Obsidian & Burnished Copper tokens (flat, zero gradients)
-    bg = (17.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0)       # #111113
-    bar_col = (244.0 / 255.0, 242.0 / 255.0, 238.0 / 255.0)  # #F4F2EE
-    plate_col = (217.0 / 255.0, 116.0 / 255.0, 59.0 / 255.0)  # #D9743B
+    bg = (17.0 / 255.0, 17.0 / 255.0, 19.0 / 255.0)         # #111113
+    copper = (217.0 / 255.0, 116.0 / 255.0, 59.0 / 255.0)   # #D9743B
 
-    # Minimalist geometry (only 3 flat shapes total)
-    # 1. Crisp horizontal barbell line (652 x 54 px)
-    bar_hx = 326.0
-    bar_hy = 27.0
-    bar_r = 27.0
-
-    # 2. Symmetric Burnished Copper primary weight plates (108 x 360 px, centered at +-196 px)
-    plate_dx = 196.0
-    plate_hx = 54.0
-    plate_hy = 180.0
-    plate_r = 24.0
+    # Bold architectural I-beam (concept 01)
+    # Total width: 560 px | Total height: 540 px | Flange height: 128 px | Stem width: 188 px
+    flange_hx = 280.0
+    flange_hy = 64.0
+    flange_dy = 206.0
+    stem_hx = 94.0
+    stem_hy = 270.0
+    corner_r = 2.0
 
     buf = bytearray(WIDTH * HEIGHT * 3)
 
@@ -108,21 +103,12 @@ def render_icon() -> bytes:
 
         for x in range(WIDTH):
             px = x + 0.5
-            r, g, b = bg
+            sd_top = sd_box(px, py, cx, cy - flange_dy, flange_hx, flange_hy, corner_r)
+            sd_bot = sd_box(px, py, cx, cy + flange_dy, flange_hx, flange_hy, corner_r)
+            sd_stem = sd_box(px, py, cx, cy, stem_hx, stem_hy, corner_r)
+            sd = min(sd_top, sd_bot, sd_stem)
 
-            # Horizontal bar
-            sd_bar = sd_rounded_box(px, py, cx, cy, bar_hx, bar_hy, bar_r)
-            a_bar = coverage(sd_bar)
-            if a_bar > 0.0:
-                r, g, b = blend((r, g, b), bar_col, a_bar)
-
-            # Symmetric weight plates (drawn cleanly over bar)
-            ax = cx + abs(px - cx)
-            sd_plate = sd_rounded_box(ax, py, cx + plate_dx, cy, plate_hx, plate_hy, plate_r)
-            a_plate = coverage(sd_plate)
-            if a_plate > 0.0:
-                r, g, b = blend((r, g, b), plate_col, a_plate)
-
+            r, g, b = blend(bg, copper, coverage(sd))
             idx = row_offset + x * 3
             buf[idx] = int(clamp(r) * 255.0 + 0.5)
             buf[idx + 1] = int(clamp(g) * 255.0 + 0.5)
@@ -132,7 +118,7 @@ def render_icon() -> bytes:
 
 
 def main() -> None:
-    print(f"Rendering minimalist opaque {WIDTH}x{HEIGHT} Ironline app icon...")
+    print(f"Rendering minimalist opaque {WIDTH}x{HEIGHT} Ironline I-beam app icon...")
     rgb = render_icon()
     write_rgb_png(OUT_PATH, WIDTH, HEIGHT, rgb)
     size_kb = os.path.getsize(OUT_PATH) / 1024.0
