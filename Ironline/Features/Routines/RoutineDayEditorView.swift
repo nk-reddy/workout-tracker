@@ -71,7 +71,7 @@ public struct RoutineDayEditorView: View {
                             icon: "figure.strengthtraining.traditional",
                             title: "No exercises yet",
                             message: "Add exercises to set targets for sets, reps, weight, and rest.",
-                            actionTitle: "Add Exercise",
+                            actionTitle: "Add exercise",
                             actionIcon: "plus",
                             action: {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
@@ -119,14 +119,14 @@ public struct RoutineDayEditorView: View {
                             showingExercisePicker = true
                         } label: {
                             HStack(spacing: IronlineTheme.spacingS) {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 17, weight: .semibold))
-                                Text("Add Exercise")
-                                    .font(.subheadline.weight(.semibold))
+                                Image(systemName: "plus")
+                                    .font(.system(size: 15, weight: .medium))
+                                Text("Add exercise")
+                                    .font(.subheadline.weight(.medium))
                                 Spacer()
                             }
                             .foregroundStyle(IronlineTheme.accent)
-                            .frame(minHeight: 34)
+                            .frame(minHeight: 36)
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(IronlineTheme.surface)
@@ -134,8 +134,9 @@ public struct RoutineDayEditorView: View {
                 } header: {
                     HStack {
                         Text("Exercises (\(sortedExercises.count))")
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(IronlineTheme.textSecondary)
+                            .textCase(nil)
                         Spacer()
                         if !sortedExercises.isEmpty {
                             Text("\(totalTargetSets) \(totalTargetSets == 1 ? "set" : "sets")")
@@ -151,6 +152,7 @@ public struct RoutineDayEditorView: View {
             .environment(\.editMode, .constant(isReordering ? .active : .inactive))
             #endif
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, 104, for: .scrollContent)
         }
         .navigationTitle(day.name.isEmpty ? "Routine" : day.name)
         #if os(iOS)
@@ -461,10 +463,13 @@ private struct RoutineExerciseConfigSheet: View {
                         }
                     }
 
-                    Stepper("Target Sets: \(targetSets)", value: $targetSets, in: 1...20)
+                    Stepper("Target sets: \(targetSets)", value: $targetSets, in: 1...20)
                         .font(IronlineTheme.tabularBody(.medium))
                 } header: {
                     Text("Sets")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -496,7 +501,7 @@ private struct RoutineExerciseConfigSheet: View {
                         }
                     }
 
-                    Stepper("Min Reps: \(targetRepsMin)", value: $targetRepsMin, in: 1...100)
+                    Stepper("Min reps: \(targetRepsMin)", value: $targetRepsMin, in: 1...100)
                         .font(IronlineTheme.tabularBody(.medium))
                         .onChange(of: targetRepsMin) { _, newMin in
                             if targetRepsMax < newMin {
@@ -504,10 +509,13 @@ private struct RoutineExerciseConfigSheet: View {
                             }
                         }
 
-                    Stepper("Max Reps: \(targetRepsMax)", value: $targetRepsMax, in: targetRepsMin...100)
+                    Stepper("Max reps: \(targetRepsMax)", value: $targetRepsMax, in: targetRepsMin...100)
                         .font(IronlineTheme.tabularBody(.medium))
                 } header: {
-                    Text("Rep Range")
+                    Text("Rep range")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -542,7 +550,10 @@ private struct RoutineExerciseConfigSheet: View {
                         }
                     }
                 } header: {
-                    Text("Target Weight (Optional)")
+                    Text("Target weight (optional)")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 } footer: {
                     Text("Leave blank to prefill from your last session.")
                         .foregroundStyle(IronlineTheme.textTertiary)
@@ -584,6 +595,9 @@ private struct RoutineExerciseConfigSheet: View {
                     .font(IronlineTheme.tabularBody(.medium))
                 } header: {
                     Text("Rest")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
@@ -595,6 +609,9 @@ private struct RoutineExerciseConfigSheet: View {
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
                     Text("Notes")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
                 }
                 .listRowBackground(IronlineTheme.surface)
 
@@ -605,8 +622,8 @@ private struct RoutineExerciseConfigSheet: View {
                     } label: {
                         HStack {
                             Spacer()
-                            Label("Remove From Day", systemImage: "trash")
-                                .fontWeight(.semibold)
+                            Label("Remove from day", systemImage: "trash")
+                                .fontWeight(.medium)
                             Spacer()
                         }
                     }
@@ -616,7 +633,7 @@ private struct RoutineExerciseConfigSheet: View {
             }
             .scrollContentBackground(.hidden)
         }
-        .navigationTitle("Configure Exercise")
+        .navigationTitle("Configure exercise")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -636,7 +653,7 @@ private struct RoutineExerciseConfigSheet: View {
             }
         }
         .confirmationDialog(
-            "Remove Exercise?",
+            "Remove exercise?",
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible
         ) {

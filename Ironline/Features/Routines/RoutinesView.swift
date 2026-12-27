@@ -52,7 +52,7 @@ public struct RoutinesView: View {
                             icon: "list.bullet.rectangle.portrait",
                             title: "No splits yet",
                             message: "Create a rotation like Push / Pull / Legs or Upper / Lower to start training.",
-                            actionTitle: "Create Split",
+                            actionTitle: "Create split",
                             actionIcon: "plus",
                             action: {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
@@ -99,14 +99,14 @@ public struct RoutinesView: View {
                                         Button {
                                             activateSplit(split)
                                         } label: {
-                                            Label("Set as Active Rotation", systemImage: "checkmark.circle")
+                                            Label("Set as active rotation", systemImage: "checkmark.circle")
                                         }
 
                                         Button {
                                             HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                             _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
                                         } label: {
-                                            Label("Duplicate Split", systemImage: "doc.on.doc")
+                                            Label("Duplicate split", systemImage: "doc.on.doc")
                                         }
 
                                         Divider()
@@ -115,14 +115,15 @@ public struct RoutinesView: View {
                                             HapticsManager.shared.destructive(enabled: hapticsEnabled)
                                             splitPendingDelete = split
                                         } label: {
-                                            Label("Delete Split", systemImage: "trash")
+                                            Label("Delete split", systemImage: "trash")
                                         }
                                     }
                             }
                         } header: {
-                            Text("Other Splits")
-                                .font(.caption.weight(.semibold))
+                            Text("Other splits")
+                                .font(.subheadline.weight(.medium))
                                 .foregroundStyle(IronlineTheme.textSecondary)
+                                .textCase(nil)
                         }
                     }
                 }
@@ -158,7 +159,7 @@ public struct RoutinesView: View {
             .listStyle(.insetGrouped)
             #endif
             .scrollContentBackground(.hidden)
-            .contentMargins(.bottom, 88, for: .scrollContent)
+            .contentMargins(.bottom, 104, for: .scrollContent)
         }
         .navigationTitle("Routines")
         .navigationDestination(item: $selectedDayForEditor) { day in
@@ -170,7 +171,7 @@ public struct RoutinesView: View {
                     HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                     showingCreateSplitSheet = true
                 } label: {
-                    Label("New Split", systemImage: "plus")
+                    Label("New split", systemImage: "plus")
                 }
                 .tint(IronlineTheme.accent)
                 .accessibilityLabel("Create new workout split")
@@ -180,7 +181,7 @@ public struct RoutinesView: View {
         .sheet(isPresented: $showingCreateSplitSheet) {
             NavigationStack {
                 SplitFormSheet(
-                    title: "New Split",
+                    title: "New split",
                     hapticsEnabled: hapticsEnabled
                 ) { name, description, isActive in
                     createSplit(name: name, description: description, isActive: isActive)
@@ -189,7 +190,7 @@ public struct RoutinesView: View {
             .presentationDetents([.medium, .large])
         }
         .confirmationDialog(
-            "Delete Split?",
+            "Delete split?",
             isPresented: Binding(
                 get: { splitPendingDelete != nil },
                 set: { if !$0 { splitPendingDelete = nil } }
@@ -249,13 +250,13 @@ public struct RoutinesView: View {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                 onStartWorkout(day)
                             } label: {
-                                Label("Start Workout", systemImage: "play.fill")
+                                Label("Start workout", systemImage: "play.fill")
                             }
 
                             Button {
                                 selectedDayForEditor = day
                             } label: {
-                                Label("Edit Routine", systemImage: "pencil")
+                                Label("Edit routine", systemImage: "pencil")
                             }
                         }
                 }
@@ -263,17 +264,18 @@ public struct RoutinesView: View {
         } header: {
             HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
                 Text(split.name)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .lineLimit(1)
+                    .textCase(nil)
 
                 Spacer(minLength: IronlineTheme.spacingS)
 
                 NavigationLink {
                     SplitDetailView(split: split, onStartWorkout: onStartWorkout)
                 } label: {
-                    Text("Edit Split")
-                        .font(.caption.weight(.semibold))
+                    Text("Edit split")
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(IronlineTheme.accent)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -286,34 +288,34 @@ public struct RoutinesView: View {
     private func rotationDayRow(_ day: WorkoutDay, position: Int, isUpNext: Bool) -> some View {
         let exerciseCount = day.routineExercises.count
         let setCount = day.routineExercises.reduce(0) { $0 + $1.targetSets }
+        let setLabel = setCount == 1 ? "set" : "sets"
+        let subtitle = isUpNext
+            ? "Up next · \(exerciseCount) ex · \(setCount) \(setLabel)"
+            : "\(exerciseCount) ex · \(setCount) \(setLabel)"
 
         return HStack(spacing: IronlineTheme.spacingM) {
             Text("\(position)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(isUpNext ? IronlineTheme.accent : IronlineTheme.textTertiary)
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(IronlineTheme.textTertiary)
                 .frame(width: 20, alignment: .center)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(day.name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                        .lineLimit(1)
-
+                .overlay(alignment: .bottom) {
                     if isUpNext {
                         Circle()
                             .fill(IronlineTheme.accentFill)
-                            .frame(width: 6, height: 6)
+                            .frame(width: 5, height: 5)
+                            .offset(y: 7)
                             .accessibilityHidden(true)
-
-                        Text("Up Next")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(IronlineTheme.accent)
                     }
                 }
 
-                Text("\(exerciseCount) ex · \(setCount) \(setCount == 1 ? "set" : "sets")")
-                    .font(.caption)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(day.name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .lineLimit(1)
+
+                Text(subtitle)
+                    .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .lineLimit(1)
             }
@@ -326,10 +328,10 @@ public struct RoutinesView: View {
                 ZStack {
                     Circle()
                         .fill(isUpNext ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                        .frame(width: 34, height: 34)
+                        .frame(width: isUpNext ? 36 : 34, height: isUpNext ? 36 : 34)
                     Image(systemName: "play.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(isUpNext ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
+                        .font(.system(size: isUpNext ? 12 : 11, weight: .semibold))
+                        .foregroundStyle(isUpNext ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
                         .offset(x: 1)
                 }
                 .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
@@ -343,7 +345,7 @@ public struct RoutinesView: View {
             HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
             selectedDayForEditor = day
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
     }
 
     private func otherSplitRow(_ split: WorkoutSplit) -> some View {

@@ -98,20 +98,27 @@ public struct RestTimerBar: View {
         }()
 
         return VStack(spacing: 0) {
-            // Top 2pt depleting progress line (hairline when idle so height stays constant)
+            // Crisp 0.5pt top edge separator
+            Rectangle()
+                .fill(IronlineTheme.hairline)
+                .frame(height: 0.5)
+
+            // 3pt rounded progress bar (track always calm surfaceElevated; active fill Copper/amber/Sage)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Rectangle()
-                        .fill(IronlineTheme.hairline)
+                    Capsule(style: .continuous)
+                        .fill(IronlineTheme.surfaceElevated)
                     if isActive {
-                        Rectangle()
+                        Capsule(style: .continuous)
                             .fill(progressBarColor)
-                            .frame(width: max(0, geo.size.width * remainingFraction))
+                            .frame(width: max(3, geo.size.width * remainingFraction))
                             .animation(.linear(duration: 0.35), value: remainingFraction)
                     }
                 }
             }
-            .frame(height: 2)
+            .frame(height: 3)
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.top, 8)
 
             Group {
                 switch snapshot.status {
@@ -124,10 +131,15 @@ public struct RestTimerBar: View {
                 }
             }
             .padding(.horizontal, IronlineTheme.spacingL)
-            .frame(minHeight: 54)
+            .frame(minHeight: 52)
         }
-        .background(IronlineTheme.background.opacity(0.96))
-        .background(.ultraThinMaterial)
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                IronlineTheme.surface.opacity(0.94)
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
     }
 
     private func idleRow(now: Date) -> some View {
@@ -140,7 +152,7 @@ public struct RestTimerBar: View {
                 HStack(spacing: IronlineTheme.spacingS) {
                     Image(systemName: "timer")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(IronlineTheme.textTertiary)
+                        .foregroundStyle(IronlineTheme.accent.opacity(0.85))
                     Text("Rest · \(UnitConverter.formatCountdown(duration))")
                         .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(IronlineTheme.textSecondary)
@@ -174,14 +186,14 @@ public struct RestTimerBar: View {
 
     private func activeRow(snapshot: RestTimerSnapshot, now: Date) -> some View {
         let isRunning = snapshot.status == .running
-        return HStack(spacing: IronlineTheme.spacingXS) {
+        return HStack(spacing: 6) {
             Button {
                 HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
                 onExpand()
             } label: {
                 HStack(spacing: 6) {
                     Text(UnitConverter.formatCountdown(snapshot.remainingSeconds))
-                        .font(IronlineTheme.metricNumber(24))
+                        .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(isRunning ? IronlineTheme.textPrimary : IronlineTheme.warning)
                         .contentTransition(.numericText())
                     if !isRunning {
@@ -205,7 +217,11 @@ public struct RestTimerBar: View {
                 Text("−15")
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(IronlineTheme.textPrimary)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .padding(.horizontal, 11)
+                    .frame(minWidth: 46)
+                    .frame(height: 32)
+                    .background(IronlineTheme.surfaceElevated, in: Capsule(style: .continuous))
+                    .frame(minHeight: IronlineTheme.minTouchTarget)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -217,8 +233,12 @@ public struct RestTimerBar: View {
             } label: {
                 Text("+15")
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(IronlineTheme.accent)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .padding(.horizontal, 11)
+                    .frame(minWidth: 46)
+                    .frame(height: 32)
+                    .background(IronlineTheme.surfaceElevated, in: Capsule(style: .continuous))
+                    .frame(minHeight: IronlineTheme.minTouchTarget)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -230,8 +250,8 @@ public struct RestTimerBar: View {
             } label: {
                 Image(systemName: isRunning ? "pause.fill" : "play.fill")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isRunning ? IronlineTheme.textPrimary : IronlineTheme.accent)
-                    .frame(width: 44, height: 44)
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -244,7 +264,7 @@ public struct RestTimerBar: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(IronlineTheme.textSecondary)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -261,9 +281,9 @@ public struct RestTimerBar: View {
             } label: {
                 HStack(spacing: IronlineTheme.spacingS) {
                     Circle()
-                        .fill(IronlineTheme.accentFill)
+                        .fill(IronlineTheme.success)
                         .frame(width: 8, height: 8)
-                    Text("Rest Complete")
+                    Text("Rest complete")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(IronlineTheme.textPrimary)
                 }
@@ -278,11 +298,11 @@ public struct RestTimerBar: View {
                 skip(now: now)
             } label: {
                 Text("Done")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(IronlineTheme.accentInk)
                     .padding(.horizontal, 18)
-                    .frame(height: 36)
-                    .background(IronlineTheme.accentFill, in: Capsule(style: .continuous))
+                    .frame(height: 34)
+                    .background(IronlineTheme.success, in: Capsule(style: .continuous))
                     .frame(minHeight: IronlineTheme.minTouchTarget)
                     .contentShape(Rectangle())
             }
@@ -375,7 +395,6 @@ public struct RestTimerOverlay: View {
     private func overlayContent(snapshot: RestTimerSnapshot, now: Date) -> some View {
         let isIdle = snapshot.status == .idle
         let isFinished = snapshot.status == .finished
-        let isPaused = snapshot.status == .paused
 
         let ringColor: Color = {
             switch snapshot.status {
@@ -388,10 +407,19 @@ public struct RestTimerOverlay: View {
 
         let statusText: String = {
             switch snapshot.status {
-            case .running: return "RESTING"
-            case .paused: return "PAUSED"
-            case .finished: return "REST COMPLETE"
-            case .idle: return "READY"
+            case .running: return "Resting"
+            case .paused: return "Paused"
+            case .finished: return "Rest complete"
+            case .idle: return "Ready"
+            }
+        }()
+
+        let statusColor: Color = {
+            switch snapshot.status {
+            case .running: return IronlineTheme.accent
+            case .paused: return IronlineTheme.warning
+            case .finished: return IronlineTheme.success
+            case .idle: return IronlineTheme.textTertiary
             }
         }()
 
@@ -413,9 +441,8 @@ public struct RestTimerOverlay: View {
             // Slim top bar
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("REST TIMER")
-                        .font(.caption2.weight(.semibold))
-                        .tracking(0.8)
+                    Text("Rest timer")
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(IronlineTheme.textTertiary)
                     Text(snapshot.exerciseName ?? targetExercise?.exerciseNameSnapshot ?? session.name)
                         .font(.headline)
@@ -455,9 +482,8 @@ public struct RestTimerOverlay: View {
 
                 VStack(spacing: IronlineTheme.spacingS) {
                     Text(statusText)
-                        .font(.caption2.weight(.semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(isPaused || isFinished ? IronlineTheme.warning : (isIdle ? IronlineTheme.textTertiary : IronlineTheme.accent))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(statusColor)
 
                     Text(
                         isIdle
@@ -553,14 +579,14 @@ public struct RestTimerOverlay: View {
                     }
 
                     if isFinished {
-                        PrimaryActionButton("Back to Workout", icon: "checkmark") {
+                        PrimaryActionButton("Back to workout", icon: "checkmark") {
                             skipAndDismiss(now: now)
                         }
                     } else {
                         Button {
                             skipAndDismiss(now: now)
                         } label: {
-                            Text("Skip Rest")
+                            Text("Skip rest")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(IronlineTheme.textSecondary)
                                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -584,11 +610,11 @@ public struct RestTimerOverlay: View {
         } label: {
             Text(label)
                 .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(delta > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary)
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background(
-                    delta > 0 ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated,
+                    IronlineTheme.surfaceElevated,
                     in: Capsule(style: .continuous)
                 )
         }

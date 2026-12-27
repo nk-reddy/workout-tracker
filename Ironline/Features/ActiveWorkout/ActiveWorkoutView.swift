@@ -110,6 +110,7 @@ public struct ActiveWorkoutView: View {
                                         )
                                     }
                                 )
+                                .padding(.top, index > 0 ? 12 : 0)
 
                                 if index < sortedExercises.count - 1 {
                                     HairlineDivider(leadingInset: IronlineTheme.spacingL)
@@ -119,7 +120,7 @@ public struct ActiveWorkoutView: View {
 
                         addExerciseButton
                     }
-                    .padding(.bottom, IronlineTheme.spacingXL)
+                    .padding(.bottom, 56)
                 }
                 .scrollDismissesKeyboard(.interactively)
 
@@ -343,7 +344,7 @@ public struct ActiveWorkoutView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(session.name.isEmpty ? "Workout" : session.name), elapsed \(UnitConverter.formatDuration(session.durationSeconds(at: context.date))). Tap to rename.")
 
-                    // Trailing compact lime Finish pill + overflow menu
+                    // Trailing compact Copper Finish button + overflow menu
                     HStack(spacing: 0) {
                         Button {
                             focusedField = nil
@@ -355,11 +356,14 @@ public struct ActiveWorkoutView: View {
                             }
                         } label: {
                             Text("Finish")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(IronlineTheme.accentInk)
-                                .padding(.horizontal, 13)
-                                .frame(height: 32)
-                                .background(IronlineTheme.accentFill, in: Capsule(style: .continuous))
+                                .padding(.horizontal, 12)
+                                .frame(height: 30)
+                                .background(
+                                    IronlineTheme.accentFill,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
                                 .frame(minHeight: IronlineTheme.minTouchTarget)
                                 .contentShape(Rectangle())
                         }
@@ -466,7 +470,7 @@ public struct ActiveWorkoutView: View {
                         HStack(spacing: IronlineTheme.spacingS) {
                             Image(systemName: "plus")
                                 .font(.system(size: 14, weight: .semibold))
-                            Text("Add Exercise")
+                            Text("Add exercise")
                                 .font(.body.weight(.semibold))
                         }
                         .foregroundStyle(IronlineTheme.accent)
@@ -489,8 +493,8 @@ public struct ActiveWorkoutView: View {
                 .background(IronlineTheme.accentFill, in: Circle())
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("Personal Record")
-                    .font(.caption.weight(.bold))
+                Text("Personal record")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(IronlineTheme.accent)
                 Text("\(toast.exerciseName) · \(toast.prTypes.map(\.rawValue).joined(separator: ", "))")
                     .font(.caption)

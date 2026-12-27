@@ -115,7 +115,7 @@ public struct WorkoutDetailView: View {
                 .padding(.vertical, IronlineTheme.spacingM)
                 .padding(.horizontal, IronlineTheme.spacingL)
             }
-            .padding(.bottom, IronlineTheme.spacingXL + 48)
+            .padding(.bottom, 104)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle("Workout")
@@ -203,26 +203,24 @@ public struct WorkoutDetailView: View {
             statCell(label: "Duration", value: UnitConverter.formatDuration(session.durationSeconds()))
             statCell(
                 label: "Volume",
-                value: UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true),
-                tint: IronlineTheme.accent
+                value: UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true)
             )
             statCell(label: "Sets", value: "\(session.completedSetCount)")
             statCell(label: "Reps", value: "\(session.totalReps)")
         }
     }
 
-    private func statCell(label: String, value: String, tint: Color = IronlineTheme.textPrimary) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .tracking(0.4)
-                .foregroundStyle(IronlineTheme.textTertiary)
-                .lineLimit(1)
+    private func statCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(value)
-                .font(IronlineTheme.metricNumber(19))
-                .foregroundStyle(tint)
+                .font(IronlineTheme.metricNumber(20))
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -254,9 +252,8 @@ public struct WorkoutDetailView: View {
 
         return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             HStack(alignment: .firstTextBaseline) {
-                Text("VS. \(comp.previousSessionName.uppercased())")
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
+                Text("Vs. \(comp.previousSessionName)")
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .lineLimit(1)
                 Spacer()
@@ -294,7 +291,7 @@ public struct WorkoutDetailView: View {
         }
         .padding(.horizontal, IronlineTheme.spacingL)
         .padding(.vertical, IronlineTheme.spacingM)
-        .background(IronlineTheme.surface.opacity(0.6))
+        .background(IronlineTheme.surface)
     }
 
     private func inlineDelta(label: String, value: String, isPositive: Bool, isNeutral: Bool) -> some View {
@@ -323,9 +320,8 @@ public struct WorkoutDetailView: View {
                 Image(systemName: "trophy.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(IronlineTheme.accent)
-                Text("PERSONAL RECORDS")
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
+                Text("Personal records")
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(IronlineTheme.accent)
             }
             .padding(.horizontal, IronlineTheme.spacingL)
@@ -362,10 +358,9 @@ public struct WorkoutDetailView: View {
     // MARK: - Notes
 
     private var notesSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("NOTES")
-                .font(.caption.weight(.semibold))
-                .tracking(0.6)
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            Text("Notes")
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(IronlineTheme.textSecondary)
 
             TextField(
@@ -375,8 +370,21 @@ public struct WorkoutDetailView: View {
             )
             .font(.subheadline)
             .foregroundStyle(IronlineTheme.textPrimary)
-            .lineLimit(1...6)
+            .lineLimit(2...6)
             .focused($isInputFocused)
+            .padding(IronlineTheme.spacingM)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
+            .background(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .fill(IronlineTheme.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .strokeBorder(
+                        isInputFocused ? IronlineTheme.accent.opacity(0.6) : IronlineTheme.border,
+                        lineWidth: 1
+                    )
+            )
             .onChange(of: session.notes) { _, _ in
                 hasPendingChanges = true
             }
@@ -388,9 +396,8 @@ public struct WorkoutDetailView: View {
     private var exercisesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("EXERCISES")
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
+                Text("Exercises")
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(IronlineTheme.textSecondary)
                 Spacer()
                 Text("Tap values to edit")
@@ -473,19 +480,18 @@ public struct WorkoutDetailView: View {
 
             // Table header
             HStack(spacing: 8) {
-                Text("SET")
+                Text("Set")
                     .frame(width: 44, alignment: .leading)
-                Text(unit.symbol.uppercased())
+                Text(unit.symbol)
                     .frame(maxWidth: .infinity, alignment: .center)
-                Text("REPS")
+                Text("Reps")
                     .frame(width: 58, alignment: .center)
-                Text("VOL")
+                Text("Vol")
                     .frame(width: 62, alignment: .trailing)
                 Text("")
                     .frame(width: 20, alignment: .trailing)
             }
-            .font(.caption2.weight(.semibold))
-            .tracking(0.4)
+            .font(.caption.weight(.medium))
             .foregroundStyle(IronlineTheme.textTertiary)
             .padding(.horizontal, IronlineTheme.spacingL)
             .padding(.top, 2)
@@ -595,6 +601,10 @@ private struct EditableLoggedSetRow: View {
                     RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
                         .fill(IronlineTheme.surfaceInput)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+                        .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
+                )
                 .onChange(of: weightText) { _, newValue in
                     guard !isSyncing else { return }
                     applyWeight(newValue)
@@ -615,6 +625,10 @@ private struct EditableLoggedSetRow: View {
                 .background(
                     RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
                         .fill(IronlineTheme.surfaceInput)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+                        .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
                 )
                 .onChange(of: repsText) { _, newValue in
                     guard !isSyncing else { return }

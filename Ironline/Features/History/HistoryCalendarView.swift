@@ -192,7 +192,7 @@ public struct HistoryCalendarView: View {
                 }
             }
 
-            // Days grid — strictly calm history markers (lime dots on trained dates only)
+            // Days grid — calm history markers (Burnished Copper dots on trained dates only)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
                 ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, date in
                     if let date {
@@ -249,7 +249,7 @@ public struct HistoryCalendarView: View {
                     .overlay {
                         if isToday && !isSelected {
                             Circle()
-                                .strokeBorder(IronlineTheme.borderStrong, lineWidth: 1)
+                                .strokeBorder(IronlineTheme.accent.opacity(0.45), lineWidth: 1)
                         }
                     }
                     .frame(width: 40, height: 40)
@@ -264,9 +264,8 @@ public struct HistoryCalendarView: View {
     private var selectedDaySection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(selectedDateTitle.uppercased())
-                    .font(.caption.weight(.semibold))
-                    .tracking(0.6)
+                Text(selectedDateTitle)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(IronlineTheme.textSecondary)
                 Spacer()
                 Text(

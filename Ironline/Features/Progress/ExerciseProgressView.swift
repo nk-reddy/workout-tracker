@@ -98,7 +98,7 @@ public struct ExerciseProgressView: View {
                 historySection
             }
             .padding(.top, IronlineTheme.spacingS)
-            .padding(.bottom, 100)
+            .padding(.bottom, 104)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle(exerciseName)
@@ -118,15 +118,14 @@ public struct ExerciseProgressView: View {
                 )
                 kpiCell(
                     label: "Est. 1RM",
-                    value: "\(Int(UnitConverter.displayWeight(summary.bestEstimatedOneRMKg, in: unit).rounded())) \(unit.symbol)",
-                    tint: IronlineTheme.accent
+                    value: "\(Int(UnitConverter.displayWeight(summary.bestEstimatedOneRMKg, in: unit).rounded())) \(unit.symbol)"
                 )
                 kpiCell(
-                    label: "Max Reps",
+                    label: "Max reps",
                     value: "\(summary.maxReps)"
                 )
                 kpiCell(
-                    label: "Best Vol",
+                    label: "Best vol",
                     value: UnitConverter.formatVolume(summary.bestSessionVolumeKg, unit: unit, compact: true)
                 )
             }
@@ -137,24 +136,23 @@ public struct ExerciseProgressView: View {
         }
     }
 
-    private func kpiCell(label: String, value: String, tint: Color = IronlineTheme.textPrimary) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .tracking(0.4)
-                .foregroundStyle(IronlineTheme.textTertiary)
-                .lineLimit(1)
+    private func kpiCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(value)
-                .font(IronlineTheme.metricNumber(18))
-                .foregroundStyle(tint)
+                .font(IronlineTheme.metricNumber(19))
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Smooth Electric Lime Chart
+    // MARK: - Burnished Copper Progression Chart
 
     private var chartSection: some View {
         VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
@@ -173,19 +171,19 @@ public struct ExerciseProgressView: View {
                     } label: {
                         Text(range.rawValue)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(selectedRange == range ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
+                            .foregroundStyle(selectedRange == range ? IronlineTheme.accent : IronlineTheme.textSecondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(
                                 Capsule(style: .continuous)
-                                    .fill(selectedRange == range ? IronlineTheme.accentFill : Color.clear)
+                                    .fill(selectedRange == range ? IronlineTheme.accentSoft : Color.clear)
                             )
                     }
                     .buttonStyle(.plain)
                 }
                 Spacer()
                 Text(metricUnitLabel)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(IronlineTheme.textTertiary)
             }
 
@@ -205,7 +203,7 @@ public struct ExerciseProgressView: View {
                     .foregroundStyle(
                         LinearGradient(
                             colors: [
-                                IronlineTheme.accentFill.opacity(0.24),
+                                IronlineTheme.accentFill.opacity(0.18),
                                 IronlineTheme.accentFill.opacity(0.01)
                             ],
                             startPoint: .top,
@@ -219,7 +217,7 @@ public struct ExerciseProgressView: View {
                         y: .value(selectedMetric.rawValue, value)
                     )
                     .foregroundStyle(IronlineTheme.accentFill)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .lineStyle(StrokeStyle(lineWidth: 2.25, lineCap: .round))
                     .interpolationMethod(.catmullRom)
 
                     PointMark(
@@ -227,7 +225,7 @@ public struct ExerciseProgressView: View {
                         y: .value(selectedMetric.rawValue, value)
                     )
                     .foregroundStyle(IronlineTheme.accentFill)
-                    .symbolSize(34)
+                    .symbolSize(28)
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
                 .chartYAxis {
@@ -235,7 +233,7 @@ public struct ExerciseProgressView: View {
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                             .foregroundStyle(IronlineTheme.hairline)
                         AxisValueLabel()
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                            .foregroundStyle(IronlineTheme.textTertiary)
                     }
                 }
                 .chartXAxis {
@@ -252,6 +250,10 @@ public struct ExerciseProgressView: View {
             RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
                 .fill(IronlineTheme.surface)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                .strokeBorder(IronlineTheme.border, lineWidth: 0.5)
+        )
         .padding(.horizontal, IronlineTheme.spacingL)
     }
 
@@ -259,10 +261,9 @@ public struct ExerciseProgressView: View {
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("SESSION HISTORY")
-                .font(.caption.weight(.semibold))
-                .tracking(0.6)
-                .foregroundStyle(IronlineTheme.textSecondary)
+            Text("Session history")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(IronlineTheme.textPrimary)
                 .padding(.horizontal, IronlineTheme.spacingL)
                 .padding(.bottom, IronlineTheme.spacingXS)
 
@@ -299,7 +300,7 @@ public struct ExerciseProgressView: View {
                 Spacer()
                 Text(UnitConverter.formatVolume(point.totalVolumeKg, unit: unit, compact: true))
                     .font(IronlineTheme.tabularBody(.semibold))
-                    .foregroundStyle(IronlineTheme.accent)
+                    .foregroundStyle(IronlineTheme.textPrimary)
             }
             .padding(.horizontal, IronlineTheme.spacingL)
 
