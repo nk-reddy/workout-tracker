@@ -41,137 +41,143 @@ public struct RoutineDayEditorView: View {
     }
 
     public var body: some View {
-        ZStack {
-            IronlineTheme.background.ignoresSafeArea()
+        List {
+            // Compact inline editable header directly on background
+            Section {
+                TextField("Routine name", text: $day.name)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .onChange(of: day.name) { _, _ in
+                        touchAndSave()
+                    }
+                    .listRowInsets(EdgeInsets(top: 12, leading: IronlineTheme.spacingL, bottom: 10, trailing: IronlineTheme.spacingL))
 
-            List {
-                // Compact editable header so exercises sit front and center
-                Section {
-                    TextField("Routine name", text: $day.name)
-                        .font(.headline)
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                        .onChange(of: day.name) { _, _ in
-                            touchAndSave()
-                        }
+                TextField("Optional note", text: $day.notes)
+                    .font(.subheadline)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .onChange(of: day.notes) { _, _ in
+                        touchAndSave()
+                    }
+                    .listRowInsets(EdgeInsets(top: 10, leading: IronlineTheme.spacingL, bottom: 10, trailing: IronlineTheme.spacingL))
+            }
+            .listRowBackground(IronlineTheme.background)
+            .listRowSeparatorTint(IronlineTheme.hairline)
 
-                    TextField("Optional note", text: $day.notes)
-                        .font(.subheadline)
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                        .onChange(of: day.notes) { _, _ in
-                            touchAndSave()
-                        }
-                }
-                .listRowBackground(IronlineTheme.surface)
-                .listRowSeparatorTint(IronlineTheme.hairline)
-
-                // MARK: Exercises (Front and Center)
-                Section {
-                    if sortedExercises.isEmpty {
-                        EmptyStateView(
-                            icon: "figure.strengthtraining.traditional",
-                            title: "No exercises yet",
-                            message: "Add exercises to set targets for sets, reps, weight, and rest.",
-                            actionTitle: "Add exercise",
-                            actionIcon: "plus",
-                            action: {
-                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                showingExercisePicker = true
-                            }
-                        )
-                        .listRowBackground(IronlineTheme.surface)
-                    } else {
-                        ForEach(sortedExercises) { routineExercise in
-                            routineExerciseRow(routineExercise)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    guard !isReordering else { return }
-                                    HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                    editingExercise = routineExercise
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        removeExercise(routineExercise)
-                                    } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                }
-                                .contextMenu {
-                                    Button {
-                                        editingExercise = routineExercise
-                                    } label: {
-                                        Label("Configure", systemImage: "slider.horizontal.3")
-                                    }
-
-                                    Button(role: .destructive) {
-                                        removeExercise(routineExercise)
-                                    } label: {
-                                        Label("Remove", systemImage: "trash")
-                                    }
-                                }
-                                .listRowBackground(IronlineTheme.surface)
-                                .listRowSeparatorTint(IronlineTheme.hairline)
-                        }
-                        .onMove(perform: moveExercises)
-                        .onDelete(perform: deleteExercises)
-
-                        Button {
+            // MARK: Exercises (Front and Center)
+            Section {
+                if sortedExercises.isEmpty {
+                    EmptyStateView(
+                        icon: "figure.strengthtraining.traditional",
+                        title: "No exercises yet",
+                        message: "Add exercises to set targets for sets, reps, weight, and rest.",
+                        actionTitle: "Add exercise",
+                        actionIcon: "plus",
+                        action: {
                             HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                             showingExercisePicker = true
-                        } label: {
-                            HStack(spacing: IronlineTheme.spacingS) {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 15, weight: .medium))
-                                Text("Add exercise")
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                            }
-                            .foregroundStyle(IronlineTheme.accent)
-                            .frame(minHeight: 36)
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(IronlineTheme.surface)
-                    }
-                } header: {
-                    HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
-                        Text("Exercises (\(sortedExercises.count))")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                            .textCase(nil)
-                        if !sortedExercises.isEmpty {
-                            Text("· \(totalTargetSets) \(totalTargetSets == 1 ? "set" : "sets")")
-                                .font(.caption)
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                                .textCase(nil)
-                        }
-                        Spacer(minLength: IronlineTheme.spacingS)
-                        if !sortedExercises.isEmpty && !isReordering {
-                            Button("Reorder") {
+                    )
+                    .listRowBackground(IronlineTheme.background)
+                    .listRowSeparator(.hidden)
+                } else {
+                    ForEach(sortedExercises) { routineExercise in
+                        routineExerciseRow(routineExercise)
+                            .listRowInsets(EdgeInsets(top: 10, leading: IronlineTheme.spacingL, bottom: 10, trailing: IronlineTheme.spacingL))
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard !isReordering else { return }
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                withAnimation {
-                                    isReordering = true
+                                editingExercise = routineExercise
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    removeExercise(routineExercise)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
                                 }
                             }
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(IronlineTheme.accent)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                            .textCase(nil)
+                            .contextMenu {
+                                Button {
+                                    editingExercise = routineExercise
+                                } label: {
+                                    Label("Configure", systemImage: "slider.horizontal.3")
+                                }
+
+                                Button(role: .destructive) {
+                                    removeExercise(routineExercise)
+                                } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
+                            }
+                            .listRowBackground(IronlineTheme.background)
+                            .listRowSeparatorTint(IronlineTheme.hairline)
+                    }
+                    .onMove(perform: moveExercises)
+                    .onDelete(perform: deleteExercises)
+
+                    Button {
+                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                        showingExercisePicker = true
+                    } label: {
+                        HStack(spacing: IronlineTheme.spacingS) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 15, weight: .medium))
+                            Text("Add exercise")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
                         }
+                        .foregroundStyle(IronlineTheme.accent)
+                        .frame(minHeight: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 10, leading: IronlineTheme.spacingL, bottom: 10, trailing: IronlineTheme.spacingL))
+                    .listRowBackground(IronlineTheme.background)
+                    .listRowSeparatorTint(IronlineTheme.hairline)
+                }
+            } header: {
+                HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
+                    Text("Exercises (\(sortedExercises.count))")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .textCase(nil)
+                    if !sortedExercises.isEmpty {
+                        Text("· \(totalTargetSets) \(totalTargetSets == 1 ? "set" : "sets")")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(IronlineTheme.textTertiary)
+                            .textCase(nil)
+                    }
+                    Spacer(minLength: IronlineTheme.spacingS)
+                    if !sortedExercises.isEmpty && !isReordering {
+                        Button("Reorder") {
+                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                            withAnimation {
+                                isReordering = true
+                            }
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.accent)
+                        .frame(minHeight: IronlineTheme.minTouchTarget)
+                        .contentShape(Rectangle())
+                        .textCase(nil)
                     }
                 }
+                .padding(.top, 12)
             }
-            #if os(iOS)
-            .listStyle(.insetGrouped)
-            .environment(\.editMode, .constant(isReordering ? .active : .inactive))
-            #endif
-            .scrollContentBackground(.hidden)
-            .contentMargins(.bottom, 104, for: .scrollContent)
+            .listSectionSeparator(.hidden)
         }
-        .navigationTitle(day.name.isEmpty ? "Routine" : day.name)
+        #if os(iOS)
+        .listStyle(.plain)
+        .environment(\.editMode, .constant(isReordering ? .active : .inactive))
+        #endif
+        .scrollContentBackground(.hidden)
+        .background(IronlineTheme.background.ignoresSafeArea())
+        .contentMargins(.bottom, 48, for: .scrollContent)
+        .navigationTitle("Edit routine")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         #endif
+        .hidesActiveMiniBar(true)
         .toolbar {
             if isReordering {
                 ToolbarItem(placement: .primaryAction) {
@@ -185,17 +191,22 @@ public struct RoutineDayEditorView: View {
                     .tint(IronlineTheme.accent)
                 }
             } else if let onStartWorkout {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                        onStartWorkout(day)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 14, weight: .bold))
+                #if os(iOS)
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .primaryAction) {
+                        toolbarStartPill(onStartWorkout: onStartWorkout)
                     }
-                    .tint(IronlineTheme.accent)
-                    .accessibilityLabel("Start \(day.name)")
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .primaryAction) {
+                        toolbarStartPill(onStartWorkout: onStartWorkout)
+                    }
                 }
+                #else
+                ToolbarItem(placement: .primaryAction) {
+                    toolbarStartPill(onStartWorkout: onStartWorkout)
+                }
+                #endif
             }
         }
         .onDisappear {
@@ -235,6 +246,27 @@ public struct RoutineDayEditorView: View {
         }
     }
 
+    // MARK: - Toolbar Start Pill
+
+    private func toolbarStartPill(onStartWorkout: @escaping (WorkoutDay) -> Void) -> some View {
+        Button {
+            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+            onStartWorkout(day)
+        } label: {
+            Text("Start")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(IronlineTheme.accentInk)
+                .padding(.horizontal, 14)
+                .frame(height: 30)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(IronlineTheme.accentFill)
+                )
+        }
+        .buttonStyle(IronlinePressStyle(pressedScale: 0.96))
+        .accessibilityLabel("Start \(day.name)")
+    }
+
     // MARK: - Row
 
     private func routineExerciseRow(_ item: RoutineExercise) -> some View {
@@ -267,7 +299,6 @@ public struct RoutineDayEditorView: View {
                     .foregroundStyle(IronlineTheme.textTertiary)
             }
         }
-        .padding(.vertical, 3)
     }
 
     private func summaryLine(for item: RoutineExercise) -> String {

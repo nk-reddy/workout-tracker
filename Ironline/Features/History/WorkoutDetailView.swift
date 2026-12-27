@@ -123,6 +123,7 @@ public struct WorkoutDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         #endif
+        .hidesActiveMiniBar(true)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

@@ -56,126 +56,43 @@ public struct RoutinesView: View {
     }
 
     public var body: some View {
-        ZStack {
-            IronlineTheme.background.ignoresSafeArea()
-
-            List {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if splits.isEmpty {
-                    Section {
-                        EmptyStateView(
-                            icon: "list.bullet.rectangle.portrait",
-                            title: "No splits yet",
-                            message: "Create a rotation like Push / Pull / Legs or Upper / Lower to start training.",
-                            actionTitle: "Create split",
-                            actionIcon: "plus",
-                            action: {
-                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                showingCreateSplitSheet = true
-                            }
-                        )
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
+                    EmptyStateView(
+                        icon: "list.bullet.rectangle.portrait",
+                        title: "No splits yet",
+                        message: "Create a rotation like Push / Pull / Legs or Upper / Lower to start training.",
+                        actionTitle: "Create split",
+                        actionIcon: "plus",
+                        action: {
+                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                            showingCreateSplitSheet = true
+                        }
+                    )
+                    .padding(.top, 24)
                 } else {
-                    ForEach(activeSplits) { split in
+                    ForEach(Array(activeSplits.enumerated()), id: \.element.id) { index, split in
                         activeSplitSection(split)
+                            .padding(.top, index == 0 ? 8 : 28)
                     }
 
                     if !otherSplits.isEmpty {
-                        Section {
-                            ForEach(otherSplits) { split in
-                                otherSplitRow(split)
-                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                        Button {
-                                            activateSplit(split)
-                                        } label: {
-                                            Label("Activate", systemImage: "checkmark.circle")
-                                        }
-                                        .tint(IronlineTheme.accent)
-                                    }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button(role: .destructive) {
-                                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
-                                            splitPendingDelete = split
-                                        } label: {
-                                            Label("Delete", systemImage: "trash")
-                                        }
-
-                                        Button {
-                                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                            _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
-                                        } label: {
-                                            Label("Duplicate", systemImage: "doc.on.doc")
-                                        }
-                                        .tint(IronlineTheme.info)
-                                    }
-                                    .contextMenu {
-                                        Button {
-                                            activateSplit(split)
-                                        } label: {
-                                            Label("Set as active rotation", systemImage: "checkmark.circle")
-                                        }
-
-                                        Button {
-                                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                            _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
-                                        } label: {
-                                            Label("Duplicate split", systemImage: "doc.on.doc")
-                                        }
-
-                                        Divider()
-
-                                        Button(role: .destructive) {
-                                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
-                                            splitPendingDelete = split
-                                        } label: {
-                                            Label("Delete split", systemImage: "trash")
-                                        }
-                                    }
-                            }
-                        } header: {
-                            Text("Other splits")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                                .textCase(nil)
-                        }
+                        otherSplitsSection
+                            .padding(.top, 28)
                     }
                 }
 
-                // Single compact row to Exercise Library
-                Section {
-                    NavigationLink {
-                        ExerciseLibraryView(mode: .browse, hapticsEnabled: hapticsEnabled)
-                    } label: {
-                        HStack(spacing: IronlineTheme.spacingM) {
-                            Image(systemName: "books.vertical")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                                .frame(width: 24)
-
-                            Text("Exercise Library")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(IronlineTheme.textPrimary)
-
-                            Spacer()
-
-                            Text("\(activeExercises.count)")
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                        }
-                        .frame(minHeight: 36)
-                    }
-                }
-                .listRowBackground(IronlineTheme.surface)
-                .listRowSeparatorTint(IronlineTheme.hairline)
+                exerciseLibrarySection
+                    .padding(.top, 28)
             }
-            #if os(iOS)
-            .listStyle(.insetGrouped)
-            #endif
-            .scrollContentBackground(.hidden)
-            .contentMargins(.bottom, 104, for: .scrollContent)
+            .padding(.bottom, 112)
         }
+        .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle("Routines")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .navigationDestination(item: $selectedDayForEditor) { day in
             RoutineDayEditorView(day: day, onStartWorkout: onStartWorkout)
         }
@@ -223,13 +140,35 @@ public struct RoutinesView: View {
         }
     }
 
-    // MARK: - Sections & Rows
+    // MARK: - Active Split Ledger
 
     private func activeSplitSection(_ split: WorkoutSplit) -> some View {
         let days = split.sortedDays
         let upNextID = nextUpDayID
 
-        return Section {
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
+                Text(split.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: IronlineTheme.spacingS)
+
+                NavigationLink {
+                    SplitDetailView(split: split, onStartWorkout: onStartWorkout)
+                } label: {
+                    Text("Edit split")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.accent)
+                        .frame(minHeight: IronlineTheme.minTouchTarget)
+                        .contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+
+            HairlineDivider(leadingInset: IronlineTheme.spacingL)
+
             if days.isEmpty {
                 NavigationLink {
                     SplitDetailView(split: split, onStartWorkout: onStartWorkout)
@@ -240,25 +179,19 @@ public struct RoutinesView: View {
                         Text("Add routines")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(IronlineTheme.textSecondary)
+                        Spacer()
                     }
-                    .frame(minHeight: 36)
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.vertical, 14)
+                    .frame(minHeight: 50)
+                    .contentShape(Rectangle())
                 }
-                .listRowBackground(IronlineTheme.surface)
-                .listRowSeparatorTint(IronlineTheme.hairline)
+                .buttonStyle(.plain)
+
+                HairlineDivider(leadingInset: IronlineTheme.spacingL)
             } else {
-                ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
-                    rotationDayRow(day, position: index + 1, isUpNext: day.id == upNextID)
-                        .listRowBackground(IronlineTheme.surface)
-                        .listRowSeparatorTint(IronlineTheme.hairline)
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            Button {
-                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                onStartWorkout(day)
-                            } label: {
-                                Label("Start", systemImage: "play.fill")
-                            }
-                            .tint(IronlineTheme.accent)
-                        }
+                ForEach(days) { day in
+                    rotationDayRow(day, isUpNext: day.id == upNextID)
                         .contextMenu {
                             Button {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
@@ -273,85 +206,138 @@ public struct RoutinesView: View {
                                 Label("Edit routine", systemImage: "pencil")
                             }
                         }
-                }
-            }
-        } header: {
-            HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
-                Text(split.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                    .lineLimit(1)
-                    .textCase(nil)
 
-                Spacer(minLength: IronlineTheme.spacingS)
-
-                NavigationLink {
-                    SplitDetailView(split: split, onStartWorkout: onStartWorkout)
-                } label: {
-                    Text("Edit split")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(IronlineTheme.accent)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    HairlineDivider(leadingInset: IronlineTheme.spacingL)
                 }
-                .textCase(nil)
             }
         }
     }
 
-    private func rotationDayRow(_ day: WorkoutDay, position: Int, isUpNext: Bool) -> some View {
-        let exerciseCount = day.routineExercises.count
-        let exerciseLabel = exerciseCount == 1 ? "exercise" : "exercises"
-        let setCount = day.routineExercises.reduce(0) { $0 + $1.targetSets }
+    private func rotationDayRow(_ day: WorkoutDay, isUpNext: Bool) -> some View {
+        let sorted = day.sortedExercises
+        let setCount = sorted.reduce(0) { $0 + $1.targetSets }
         let setLabel = setCount == 1 ? "set" : "sets"
-        let subtitle = isUpNext
-            ? "Next · \(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
-            : "\(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
+        let exerciseLabel = sorted.count == 1 ? "1 exercise" : "\(sorted.count) exercises"
+        let muscleSummary: String = {
+            var seen: Set<MuscleGroup> = []
+            var ordered: [String] = []
+            for ex in sorted where seen.insert(ex.muscleGroup).inserted {
+                ordered.append(ex.muscleGroup.rawValue)
+                if ordered.count == 3 { break }
+            }
+            return ordered.isEmpty ? exerciseLabel : ordered.joined(separator: ", ")
+        }()
 
         return HStack(spacing: IronlineTheme.spacingM) {
-            Text("\(position)")
-                .font(.subheadline.weight(isUpNext ? .semibold : .medium).monospacedDigit())
-                .foregroundStyle(isUpNext ? IronlineTheme.accent : IronlineTheme.textTertiary)
-                .frame(width: 20, alignment: .center)
+            NavigationLink {
+                RoutineDayEditorView(day: day, onStartWorkout: onStartWorkout)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(day.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .lineLimit(1)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(day.name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .lineLimit(1)
-
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                    .lineLimit(1)
+                    if sorted.isEmpty {
+                        HStack(spacing: 0) {
+                            if isUpNext {
+                                Text("Next · ")
+                                    .foregroundStyle(IronlineTheme.accent)
+                                    .layoutPriority(1)
+                            }
+                            Text("No exercises yet")
+                                .foregroundStyle(IronlineTheme.textTertiary)
+                        }
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    } else {
+                        HStack(spacing: 0) {
+                            if isUpNext {
+                                Text("Next · ")
+                                    .foregroundStyle(IronlineTheme.accent)
+                                    .layoutPriority(1)
+                            }
+                            Text(muscleSummary)
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Text(" · \(setCount) \(setLabel)")
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .monospacedDigit()
+                                .layoutPriority(1)
+                        }
+                        .font(.subheadline)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
 
             Button {
                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                 onStartWorkout(day)
             } label: {
-                ZStack {
-                    Circle()
-                        .fill(isUpNext ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                        .frame(width: isUpNext ? 36 : 34, height: isUpNext ? 36 : 34)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: isUpNext ? 12 : 11, weight: .semibold))
-                        .foregroundStyle(isUpNext ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                        .offset(x: 1)
-                }
-                .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
-                .contentShape(Rectangle())
+                Text("Start")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isUpNext ? IronlineTheme.accent : IronlineTheme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(isUpNext ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated)
+                    )
+                    .frame(minHeight: IronlineTheme.minTouchTarget)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(IronlinePressStyle(pressedScale: 0.96))
             .accessibilityLabel("Start \(day.name)")
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-            selectedDayForEditor = day
+        .padding(.horizontal, IronlineTheme.spacingL)
+        .padding(.vertical, 6)
+    }
+
+    // MARK: - Other Splits
+
+    private var otherSplitsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Other splits")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.bottom, IronlineTheme.spacingS)
+
+            HairlineDivider(leadingInset: IronlineTheme.spacingL)
+
+            ForEach(otherSplits) { split in
+                otherSplitRow(split)
+                    .contextMenu {
+                        Button {
+                            activateSplit(split)
+                        } label: {
+                            Label("Set as active rotation", systemImage: "checkmark.circle")
+                        }
+
+                        Button {
+                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                            _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
+                        } label: {
+                            Label("Duplicate split", systemImage: "doc.on.doc")
+                        }
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
+                            splitPendingDelete = split
+                        } label: {
+                            Label("Delete split", systemImage: "trash")
+                        }
+                    }
+
+                HairlineDivider(leadingInset: IronlineTheme.spacingL)
+            }
         }
-        .padding(.vertical, 3)
     }
 
     private func otherSplitRow(_ split: WorkoutSplit) -> some View {
@@ -363,20 +349,73 @@ public struct RoutinesView: View {
         return NavigationLink {
             SplitDetailView(split: split, onStartWorkout: onStartWorkout)
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(split.name)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .lineLimit(1)
+            HStack(spacing: IronlineTheme.spacingM) {
+                HStack(spacing: 5) {
+                    Text(split.name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .lineLimit(1)
+                    Text("·")
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                        .layoutPriority(1)
+                    Text("\(routineCount) \(routineLabel) · \(exerciseCount) \(exerciseLabel)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .lineLimit(1)
+                }
 
-                Text("\(routineCount) \(routineLabel) · \(exerciseCount) \(exerciseLabel)")
-                    .font(.caption)
-                    .foregroundStyle(IronlineTheme.textSecondary)
+                Spacer(minLength: IronlineTheme.spacingS)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textTertiary)
             }
-            .padding(.vertical, 2)
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.vertical, 14)
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
         }
-        .listRowBackground(IronlineTheme.surface)
-        .listRowSeparatorTint(IronlineTheme.hairline)
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Exercise Library Link
+
+    private var exerciseLibrarySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HairlineDivider(leadingInset: IronlineTheme.spacingL)
+
+            NavigationLink {
+                ExerciseLibraryView(mode: .browse, hapticsEnabled: hapticsEnabled)
+            } label: {
+                HStack(spacing: IronlineTheme.spacingM) {
+                    Image(systemName: "books.vertical")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .frame(width: 24)
+
+                    Text("Exercise Library")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+
+                    Spacer()
+
+                    Text("\(activeExercises.count)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(IronlineTheme.textTertiary)
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                }
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.vertical, 14)
+                .frame(minHeight: 50)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            HairlineDivider(leadingInset: IronlineTheme.spacingL)
+        }
     }
 
     // MARK: - Actions

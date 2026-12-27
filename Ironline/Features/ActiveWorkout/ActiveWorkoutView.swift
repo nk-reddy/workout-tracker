@@ -347,8 +347,7 @@ public struct ActiveWorkoutView: View {
                                 .lineLimit(1)
 
                             Text(UnitConverter.formatDuration(session.durationSeconds(at: context.date)))
-                                .font(.caption2.weight(.medium))
-                                .monospacedDigit()
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textSecondary)
                         }
                         .frame(maxWidth: .infinity)
@@ -369,10 +368,10 @@ public struct ActiveWorkoutView: View {
                             }
                         } label: {
                             Text("Finish")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(IronlineTheme.accentInk)
-                                .padding(.horizontal, 12)
-                                .frame(height: 30)
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
                                 .background(
                                     IronlineTheme.accentFill,
                                     in: Capsule(style: .continuous)
