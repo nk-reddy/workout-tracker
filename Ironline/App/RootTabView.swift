@@ -245,7 +245,6 @@ public struct RootTabView: View {
         if RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: Date()) {
             WorkoutSessionService.saveContext(modelContext)
             HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
-            SoundManager.shared.playTimerFinished(enabled: preferences.soundEnabled)
         }
         LiveActivityService.shared.startOrUpdate(
             session: session,
@@ -260,7 +259,6 @@ public struct RootTabView: View {
         if finished {
             WorkoutSessionService.saveContext(modelContext)
             HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
-            SoundManager.shared.playTimerFinished(enabled: preferences.soundEnabled)
         }
         LiveActivityService.shared.startOrUpdate(
             session: session,

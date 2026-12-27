@@ -15,7 +15,7 @@ public final class NotificationService {
         #if canImport(UserNotifications)
         do {
             return try await UNUserNotificationCenter.current()
-                .requestAuthorization(options: [.alert, .sound, .badge])
+                .requestAuthorization(options: [.alert, .badge])
         } catch {
             return false
         }
@@ -49,7 +49,6 @@ public final class NotificationService {
         content.body = trimmedName.isEmpty
             ? "Time to start your next set."
             : "Ready for your next set of \(trimmedName)."
-        content.sound = .default
         content.interruptionLevel = .timeSensitive
         content.categoryIdentifier = "REST_TIMER"
 
