@@ -137,7 +137,7 @@ final class IronlineUITests: XCTestCase {
         capture("12_History_Calendar")
 
         app.buttons["Progress"].tap()
-        XCTAssertTrue(app.staticTexts["CONSISTENCY"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Consistency"].waitForExistence(timeout: 5))
         capture("13_History_Progress")
 
         // Drill into Exercise Progression

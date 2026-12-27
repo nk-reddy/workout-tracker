@@ -228,6 +228,7 @@ public struct SettingsView: View {
             Text("Weights are stored in kg internally so switching between lb and kg never loses precision.")
         }
         .listRowBackground(IronlineTheme.surface)
+        .tint(IronlineTheme.accent)
     }
 
     private var feedbackSection: some View {
@@ -242,6 +243,7 @@ public struct SettingsView: View {
                     }
                 }
             ))
+            .tint(IronlineTheme.success)
 
             Toggle("Timer Sound", isOn: Binding(
                 get: { preferences.soundEnabled },
@@ -250,6 +252,7 @@ public struct SettingsView: View {
                     WorkoutSessionService.saveContext(modelContext)
                 }
             ))
+            .tint(IronlineTheme.success)
 
             Toggle("Rest Notifications", isOn: Binding(
                 get: { preferences.notificationsEnabled },
@@ -266,6 +269,7 @@ public struct SettingsView: View {
                     }
                 }
             ))
+            .tint(IronlineTheme.success)
 
             if preferences.notificationsEnabled && notificationStatus == .notDetermined {
                 Button {
@@ -274,7 +278,7 @@ public struct SettingsView: View {
                         await refreshNotificationStatus()
                     }
                 } label: {
-                    Label("Allow Notifications", systemImage: "bell.badge")
+                    Text("Allow Notifications")
                         .foregroundStyle(IronlineTheme.accent)
                 }
             } else if preferences.notificationsEnabled && notificationStatus == .denied {
@@ -300,6 +304,7 @@ public struct SettingsView: View {
                     }
                 }
             ))
+            .tint(IronlineTheme.success)
 
             Toggle("Keep Screen Awake", isOn: Binding(
                 get: { preferences.keepScreenAwakeDuringWorkout },
@@ -308,6 +313,7 @@ public struct SettingsView: View {
                     WorkoutSessionService.saveContext(modelContext)
                 }
             ))
+            .tint(IronlineTheme.success)
         }
         .listRowBackground(IronlineTheme.surface)
     }

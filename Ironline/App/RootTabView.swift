@@ -52,7 +52,8 @@ public struct RootTabView: View {
                     onOpenSettings: { isShowingSettings = true },
                     onStartDay: { day in handleStartDay(day) },
                     onStartEmpty: { handleStartEmpty() },
-                    onResumeActive: { session in openActiveWorkout(session) }
+                    onResumeActive: { session in openActiveWorkout(session) },
+                    onOpenRoutines: { selectedTab = .routines }
                 )
             }
 
@@ -296,7 +297,7 @@ private struct ActiveWorkoutMiniBar: View {
                         .fill(IronlineTheme.accentFill)
                         .frame(width: 8, height: 8)
 
-                    Text(session.name.isEmpty ? "Active Workout" : session.name)
+                    Text(session.name.isEmpty ? "In progress" : session.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .lineLimit(1)
@@ -305,16 +306,16 @@ private struct ActiveWorkoutMiniBar: View {
 
                     switch timer.status {
                     case .running:
-                        Text("REST \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                        Text("Rest \(UnitConverter.formatCountdown(timer.remainingSeconds))")
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(IronlineTheme.accent)
                     case .paused:
-                        Text("PAUSED \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                        Text("Paused \(UnitConverter.formatCountdown(timer.remainingSeconds))")
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(IronlineTheme.warning)
                     case .finished:
-                        Text("REST DONE")
-                            .font(.caption.weight(.bold))
+                        Text("Rest done")
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(IronlineTheme.success)
                     case .idle:
                         Text(UnitConverter.formatDuration(elapsed))
@@ -323,19 +324,19 @@ private struct ActiveWorkoutMiniBar: View {
                     }
 
                     Image(systemName: "chevron.up")
-                        .font(.caption.weight(.bold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(IronlineTheme.textTertiary)
                 }
                 .padding(.horizontal, IronlineTheme.spacingL)
                 .frame(minHeight: 48)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(IronlineTheme.surfaceElevated)
-                        .shadow(color: Color.black.opacity(0.22), radius: 10, x: 0, y: 3)
+                        .fill(IronlineTheme.surface)
+                        .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 3)
                 )
                 .overlay(
                     Capsule(style: .continuous)
-                        .strokeBorder(IronlineTheme.hairline, lineWidth: 0.75)
+                        .strokeBorder(IronlineTheme.border, lineWidth: 0.75)
                 )
                 .contentShape(Capsule(style: .continuous))
             }

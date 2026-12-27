@@ -230,24 +230,23 @@ public struct ExerciseLogCard: View {
         }
     }
 
-    // MARK: - 5-Column Header (SET | PREV | LB/KG | REPS | ✓)
+    // MARK: - 5-Column Header (Set | Prev | lb/kg | Reps | ✓)
 
     private var tableHeader: some View {
         HStack(spacing: 8) {
-            Text("SET")
+            Text("Set")
                 .frame(width: 36, alignment: .center)
-            Text("PREV")
+            Text("Prev")
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(preferences.weightUnit.symbol.uppercased())
+            Text(preferences.weightUnit.symbol)
                 .frame(width: 74, alignment: .center)
-            Text("REPS")
+            Text("Reps")
                 .frame(width: 62, alignment: .center)
             Image(systemName: "checkmark")
                 .frame(width: 44, alignment: .center)
                 .accessibilityHidden(true)
         }
-        .font(.system(size: 10, weight: .semibold))
-        .tracking(0.5)
+        .font(.system(size: 12, weight: .medium))
         .foregroundStyle(IronlineTheme.textTertiary)
     }
 
@@ -256,13 +255,14 @@ public struct ExerciseLogCard: View {
             HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
             _ = WorkoutSessionService.addSet(to: exercise, context: modelContext)
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "plus")
                     .font(.system(size: 12, weight: .semibold))
-                Text("Add Set")
+                    .foregroundStyle(IronlineTheme.accent)
+                Text("Add set")
                     .font(.subheadline.weight(.medium))
+                    .foregroundStyle(IronlineTheme.textSecondary)
             }
-            .foregroundStyle(IronlineTheme.textSecondary)
             .frame(minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -407,12 +407,16 @@ private struct LoggedSetRow: View {
         }
         .onChange(of: focusedField.wrappedValue) { oldFocus, newFocus in
             let wasWeight = oldFocus == .weight(loggedSet.id)
+            let isNowWeight = newFocus == .weight(loggedSet.id)
             let wasReps = oldFocus == .reps(loggedSet.id)
-            if wasWeight && newFocus != .weight(loggedSet.id) {
+            let isNowReps = newFocus == .reps(loggedSet.id)
+            isEditingWeight = isNowWeight
+            isEditingReps = isNowReps
+            if wasWeight && !isNowWeight {
                 commitWeight(save: true)
                 syncWeightText()
             }
-            if wasReps && newFocus != .reps(loggedSet.id) {
+            if wasReps && !isNowReps {
                 commitReps(save: true)
                 syncRepsText()
             }
@@ -474,18 +478,11 @@ private struct LoggedSetRow: View {
     }
 
     private var rowContent: some View {
-        let rowBackground: Color = {
-            if isNextUp && !loggedSet.isCompleted {
-                return IronlineTheme.accentSoft.opacity(0.45)
-            }
-            if loggedSet.isCompleted {
-                return IronlineTheme.surface.opacity(0.45)
-            }
-            return .clear
-        }()
+        let isHighlighted = isNextUp && !loggedSet.isCompleted
+        let completedOpacity: Double = loggedSet.isCompleted ? 0.6 : 1.0
 
         return HStack(spacing: 8) {
-            // SET badge (tap to cycle Working -> Warm-up -> Drop -> Failure)
+            // Set badge (tap to cycle Working -> Warm-up -> Drop -> Failure)
             Button {
                 cycleSetType()
             } label: {
@@ -494,15 +491,16 @@ private struct LoggedSetRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .opacity(completedOpacity)
             .accessibilityLabel("Set type \(loggedSet.setType.rawValue). Tap to cycle.")
 
-            // PREV performance (tap to copy previous weight & reps into current row)
+            // Prev performance (tap to copy previous weight & reps into current row)
             Button {
                 applyPreviousPerformance()
             } label: {
                 Text(previousLabel)
                     .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(hasPrevious ? IronlineTheme.textSecondary : IronlineTheme.textTertiary)
+                    .foregroundStyle(hasPrevious ? IronlineTheme.textSecondary : IronlineTheme.textTertiary.opacity(0.65))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -510,16 +508,15 @@ private struct LoggedSetRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!hasPrevious)
+            .opacity(completedOpacity)
             .accessibilityLabel(hasPrevious ? "Previous \(previousLabel). Tap to copy." : previousLabel)
 
-            // WEIGHT inline input (74pt, borderless tinted, lime ring only on focus)
-            TextField("0", text: $weightText, onEditingChanged: { editing in
-                isEditingWeight = editing
-                if !editing {
-                    commitWeight(save: true)
-                    syncWeightText()
-                }
-            })
+            // Weight inline input (74pt, borderless tinted, Copper ring only on focus)
+            TextField(
+                "",
+                text: $weightText,
+                prompt: Text("0").foregroundStyle(IronlineTheme.textTertiary.opacity(0.65))
+            )
             #if os(iOS)
             .keyboardType(.decimalPad)
             #endif
@@ -537,6 +534,7 @@ private struct LoggedSetRow: View {
                         .strokeBorder(IronlineTheme.accent, lineWidth: 1.5)
                 }
             }
+            .opacity(completedOpacity)
             .focused(focusedField, equals: .weight(loggedSet.id))
             .onChange(of: weightText) { _, newVal in
                 if isEditingWeight {
@@ -546,14 +544,12 @@ private struct LoggedSetRow: View {
             .accessibilityLabel("Weight in \(preferences.weightUnit.symbol)")
             .accessibilityIdentifier("set.weight.\(workingSetIndex)")
 
-            // REPS inline input (62pt, borderless tinted, lime ring only on focus)
-            TextField("0", text: $repsText, onEditingChanged: { editing in
-                isEditingReps = editing
-                if !editing {
-                    commitReps(save: true)
-                    syncRepsText()
-                }
-            })
+            // Reps inline input (62pt, borderless tinted, Copper ring only on focus)
+            TextField(
+                "",
+                text: $repsText,
+                prompt: Text("0").foregroundStyle(IronlineTheme.textTertiary.opacity(0.65))
+            )
             #if os(iOS)
             .keyboardType(.numberPad)
             #endif
@@ -571,6 +567,7 @@ private struct LoggedSetRow: View {
                         .strokeBorder(IronlineTheme.accent, lineWidth: 1.5)
                 }
             }
+            .opacity(completedOpacity)
             .focused(focusedField, equals: .reps(loggedSet.id))
             .onChange(of: repsText) { _, newVal in
                 if isEditingReps {
@@ -580,28 +577,25 @@ private struct LoggedSetRow: View {
             .accessibilityLabel("Reps completed")
             .accessibilityIdentifier("set.reps.\(workingSetIndex)")
 
-            // Completion check (44x44 ergonomic target)
+            // Completion check (44x44 ergonomic target; Muted Sage when completed)
             Button {
                 flushPendingEdits(save: false)
                 onToggleComplete()
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(loggedSet.isCompleted ? IronlineTheme.accentFill : Color.clear)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(loggedSet.isCompleted ? IronlineTheme.success : Color.clear)
                         .frame(width: 30, height: 30)
                         .overlay {
                             if !loggedSet.isCompleted {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(
-                                        isNextUp ? IronlineTheme.textSecondary : IronlineTheme.borderStrong,
-                                        lineWidth: 1.25
-                                    )
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(IronlineTheme.borderStrong, lineWidth: 1)
                             }
                         }
 
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.accentInk : IronlineTheme.textTertiary.opacity(0.65))
+                        .foregroundStyle(loggedSet.isCompleted ? Color.white : IronlineTheme.textTertiary.opacity(0.45))
                 }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -612,10 +606,14 @@ private struct LoggedSetRow: View {
             .accessibilityIdentifier("set.complete.\(loggedSet.sessionExercise?.sortOrder ?? 0).\(loggedSet.setNumber)")
         }
         .padding(.horizontal, IronlineTheme.spacingS)
-        .background(
-            rowBackground,
-            in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-        )
+        .overlay(alignment: .leading) {
+            if isHighlighted {
+                Capsule(style: .continuous)
+                    .fill(IronlineTheme.accentFill)
+                    .frame(width: 2.5, height: 26)
+                    .padding(.leading, 1)
+            }
+        }
         .animation(.easeOut(duration: 0.18), value: isNextUp)
         .animation(.easeOut(duration: 0.18), value: loggedSet.isCompleted)
     }

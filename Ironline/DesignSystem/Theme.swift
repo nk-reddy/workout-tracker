@@ -5,44 +5,42 @@ import UIKit
 #endif
 
 public enum IronlineTheme {
-    // MARK: - Brand Accent (Restrained Functional Electric Lime)
+    // MARK: - Brand Accent (Burnished Copper — Warm, Restrained, Crafted)
 
-    public static let limeHex: UInt = 0xBFFF2E
-    public static let limeLightModeTextHex: UInt = 0x3F6E00
+    public static let accent = Color.adaptive(dark: 0xD9743B, light: 0xB8541E)
+    public static let accentFill = Color.adaptive(dark: 0xD9743B, light: 0xB8541E)
+    /// High-contrast ink for primary copper buttons (dark obsidian on #D9743B; white on #B8541E).
+    public static let accentInk = Color.adaptive(dark: 0x111113, light: 0xFFFFFF)
+    public static let accentSoft = Color.adaptive(dark: 0x261C16, light: 0xF5EBE4)
 
-    public static let accent = Color.adaptive(dark: 0xBFFF2E, light: 0x487A00)
-    public static let accentFill = Color(hex: 0xBFFF2E)
-    public static let accentInk = Color(hex: 0x0A0B0D)
-    public static let accentSoft = Color.adaptive(dark: 0x1E280B, light: 0xEAF5CA)
+    // MARK: - Warm Neutral Surfaces (Obsidian Dark / Paper Light)
 
-    // MARK: - Receding Neutral Surfaces (Dark-First + Calm Light Parity)
+    public static let background = Color.adaptive(dark: 0x111113, light: 0xF7F6F3)
+    public static let surface = Color.adaptive(dark: 0x1B1B1F, light: 0xFFFFFF)
+    public static let surfaceElevated = Color.adaptive(dark: 0x25252B, light: 0xEFEDE8)
+    public static let surfaceInput = Color.adaptive(dark: 0x232328, light: 0xF1EFEA)
+    public static let border = Color.adaptive(dark: 0x2A2A31, light: 0xE8E5DF)
+    public static let borderStrong = Color.adaptive(dark: 0x3A3A42, light: 0xD4D0C8)
 
-    public static let background = Color.adaptive(dark: 0x0A0B0D, light: 0xF7F7F5)
-    public static let surface = Color.adaptive(dark: 0x131519, light: 0xFFFFFF)
-    public static let surfaceElevated = Color.adaptive(dark: 0x1C1F26, light: 0xEFEFE9)
-    public static let surfaceInput = Color.adaptive(dark: 0x181B21, light: 0xF0F1EC)
-    public static let border = Color.adaptive(dark: 0x23262E, light: 0xE2E4DE)
-    public static let borderStrong = Color.adaptive(dark: 0x323743, light: 0xC8CCC2)
+    /// Crisp 0.5pt warm hairline separator.
+    public static let hairline = Color.adaptive(dark: 0x28282E, light: 0xE8E5DF)
 
-    /// Crisp 0.5pt hairline divider color for list-first V2 layouts.
-    public static let hairline = Color.adaptive(dark: 0x22252D, light: 0xE4E6E0)
+    // MARK: - Typography Ink (Warm Neutrals, WCAG AA Verified)
 
-    // MARK: - Typography Ink
+    public static let textPrimary = Color.adaptive(dark: 0xF4F2EE, light: 0x161514)
+    public static let textSecondary = Color.adaptive(dark: 0x9A968F, light: 0x6B6862)
+    public static let textTertiary = Color.adaptive(dark: 0x827E78, light: 0x6E6B65)
 
-    public static let textPrimary = Color.adaptive(dark: 0xF3F4F6, light: 0x111315)
-    public static let textSecondary = Color.adaptive(dark: 0x949BA8, light: 0x5A616D)
-    public static let textTertiary = Color.adaptive(dark: 0x7D8594, light: 0x5F6672)
+    // MARK: - Semantic Status (Muted Sage / Brick / Warm Amber)
 
-    // MARK: - Semantic Status (Muted, Non-Competing)
-
-    public static let success = Color.adaptive(dark: 0x34D399, light: 0x0E7E50)
-    public static let successSoft = Color.adaptive(dark: 0x0E241B, light: 0xDEF4EA)
-    public static let warning = Color.adaptive(dark: 0xF5A623, light: 0xA86400)
-    public static let warningSoft = Color.adaptive(dark: 0x291D09, light: 0xFDF0D5)
-    public static let danger = Color.adaptive(dark: 0xF25C62, light: 0xC02A30)
-    public static let dangerSoft = Color.adaptive(dark: 0x2B1214, light: 0xFCE4E5)
-    public static let info = Color.adaptive(dark: 0x45C7F2, light: 0x007196)
-    public static let infoSoft = Color.adaptive(dark: 0x0C222B, light: 0xDCF3FA)
+    public static let success = Color.adaptive(dark: 0x3BA572, light: 0x1F7A4F)
+    public static let successSoft = Color.adaptive(dark: 0x152720, light: 0xE3F2EB)
+    public static let warning = Color.adaptive(dark: 0xD89B3C, light: 0x9E6608)
+    public static let warningSoft = Color.adaptive(dark: 0x292114, light: 0xFBF1DF)
+    public static let danger = Color.adaptive(dark: 0xD95C5C, light: 0xB83B3B)
+    public static let dangerSoft = Color.adaptive(dark: 0x2A1818, light: 0xFBE9E9)
+    public static let info = Color.adaptive(dark: 0x6B9AC4, light: 0x2F6490)
+    public static let infoSoft = Color.adaptive(dark: 0x18212A, light: 0xE8F0F7)
 
     // MARK: - Radii & Spacing
 
@@ -58,9 +56,9 @@ public enum IronlineTheme {
 
     public static let minTouchTarget: CGFloat = 44
 
-    // MARK: - Dynamic Type & Numeric Fonts
+    // MARK: - Native Typography & Tabular Numerals
 
-    public static func heroNumber(_ size: CGFloat = 38) -> Font {
+    public static func heroNumber(_ size: CGFloat = 36) -> Font {
         .system(size: size, weight: .bold, design: .rounded).monospacedDigit()
     }
 
@@ -75,7 +73,7 @@ public enum IronlineTheme {
     public static let screenTitle = Font.largeTitle.weight(.bold)
     public static let sectionTitle = Font.headline
     public static let cardTitle = Font.body.weight(.semibold)
-    public static let captionLabel = Font.caption.weight(.semibold)
+    public static let captionLabel = Font.caption.weight(.medium)
 }
 
 public extension Color {
