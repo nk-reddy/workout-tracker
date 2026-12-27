@@ -6,8 +6,8 @@ cd "$ROOT"
 
 TOOLCHAIN="/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
 MAC_SDK="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
-IOS_SIM_SDK="/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator18.2.sdk"
-IOS_DEV_SDK="/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.2.sdk"
+IOS_SIM_SDK="/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk"
+IOS_DEV_SDK="/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk"
 MOD_CACHE="/tmp/ironline_mod_cache"
 TEST_BIN="/tmp/ironline_tests"
 mkdir -p "$MOD_CACHE"
@@ -24,7 +24,7 @@ TEST_FILES=(Tests/*.swift)
 "$TEST_BIN"
 
 echo ""
-echo "=== 2. Typechecking full Ironline iOS app (iPhoneSimulator 18.2 SDK) ==="
+echo "=== 2. Typechecking full Ironline iOS app (iPhoneSimulator SDK) ==="
 APP_FILES=()
 while IFS= read -r -d '' f; do
   APP_FILES+=("$f")
@@ -36,7 +36,7 @@ done < <(find Ironline -name '*.swift' -print0 | sort -z)
 echo "Simulator app typecheck PASSED (${#APP_FILES[@]} Swift files)"
 
 echo ""
-echo "=== 3. Typechecking full Ironline iOS app (iPhoneOS 18.2 SDK) ==="
+echo "=== 3. Typechecking full Ironline iOS app (iPhoneOS SDK) ==="
 "$TOOLCHAIN" -disable-sandbox -module-cache-path "$MOD_CACHE" \
   -typecheck -sdk "$IOS_DEV_SDK" -target arm64-apple-ios17.0 \
   -swift-version 5 "${APP_FILES[@]}"

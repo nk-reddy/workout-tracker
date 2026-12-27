@@ -29,10 +29,8 @@ public struct IronlineApp: App {
 
 private struct IronlineRootContainer: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.scenePhase) private var scenePhase
 
     @Query private var preferencesList: [AppPreferences]
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
 
     @State private var didSeed = false
 
@@ -46,12 +44,6 @@ private struct IronlineRootContainer: View {
             .tint(IronlineTheme.accent)
             .onAppear {
                 seedIfNeeded()
-                reconcileActiveTimerAndLiveActivity()
-            }
-            .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
-                    reconcileActiveTimerAndLiveActivity()
-                }
             }
     }
 
@@ -60,19 +52,5 @@ private struct IronlineRootContainer: View {
         didSeed = true
         let prefs = WorkoutSessionService.fetchPreferences(context: modelContext)
         SeedLibrary.seedIfNeeded(context: modelContext, preferences: prefs)
-    }
-
-    private func reconcileActiveTimerAndLiveActivity() {
-        guard let active = WorkoutSessionService.activeSession(from: sessions) else { return }
-        let prefs = WorkoutSessionService.fetchPreferences(context: modelContext)
-        if RestTimerEngine.reconcileFinishedIfNeeded(session: active, now: Date()) {
-            WorkoutSessionService.saveContext(modelContext)
-            HapticsManager.shared.timerFinished(enabled: prefs.hapticsEnabled)
-            SoundManager.shared.playTimerFinished(enabled: prefs.soundEnabled)
-        }
-        LiveActivityService.shared.startOrUpdate(
-            session: active,
-            enabled: prefs.liveActivityEnabled
-        )
     }
 }

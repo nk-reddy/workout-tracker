@@ -100,8 +100,7 @@ public struct IronlineProgressView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
                     if completedSessions.isEmpty {
                         emptyState
@@ -122,7 +121,6 @@ public struct IronlineProgressView: View {
             .background(IronlineTheme.background.ignoresSafeArea())
             .navigationTitle("Progress")
             .searchable(text: $searchText, prompt: "Search exercises")
-        }
     }
 
     private var emptyState: some View {

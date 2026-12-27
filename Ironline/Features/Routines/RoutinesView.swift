@@ -34,8 +34,7 @@ public struct RoutinesView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ZStack {
+        ZStack {
                 IronlineTheme.background.ignoresSafeArea()
 
                 ScrollView {
@@ -152,7 +151,6 @@ public struct RoutinesView: View {
             } message: { _ in
                 Text("Deleting this split removes its day templates. Past completed workouts stay intact.")
             }
-        }
     }
 
     private var exerciseLibraryEntry: some View {

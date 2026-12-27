@@ -30,7 +30,7 @@ public struct RootTabView: View {
     public init() {}
 
     private var preferences: AppPreferences {
-        preferencesList.first ?? WorkoutSessionService.fetchPreferences(context: modelContext)
+        preferencesList.first ?? AppPreferences()
     }
 
     private var activeSession: WorkoutSession? {
@@ -129,17 +129,10 @@ public struct RootTabView: View {
                     summarySession = nil
                 },
                 onEditAgain: {
-                    session.status = .active
-                    session.finishedAt = nil
-                    WorkoutSessionService.saveContext(modelContext)
                     summarySession = nil
                     activeWorkoutPresented = session
                 },
                 onDiscard: {
-                    modelContext.delete(session)
-                    WorkoutSessionService.saveContext(modelContext)
-                    LiveActivityService.shared.end()
-                    NotificationService.shared.cancelRestTimerNotifications()
                     summarySession = nil
                 }
             )

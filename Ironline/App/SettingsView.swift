@@ -28,13 +28,16 @@ public struct SettingsView: View {
     @State private var statusAlertTitle = ""
     @State private var statusAlertMessage = ""
     @State private var showStatusAlert = false
+    @State private var cachedJSONShareURL: URL?
+    @State private var cachedCSVShareURL: URL?
 
     private let restPresets = [30, 60, 90, 120, 150, 180]
+    private static let maxImportBytes = 50 * 1024 * 1024
 
     public init() {}
 
     private var preferences: AppPreferences {
-        preferencesList.first ?? WorkoutSessionService.fetchPreferences(context: modelContext)
+        preferencesList.first ?? AppPreferences()
     }
 
     private var completedSessions: [WorkoutSession] {
@@ -107,7 +110,23 @@ public struct SettingsView: View {
                         if secured { url.stopAccessingSecurityScopedResource() }
                     }
                     do {
-                        pendingImportData = try Data(contentsOf: url)
+                        if let fileSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                           fileSize > Self.maxImportBytes {
+                            presentAlert(
+                                title: "File Too Large",
+                                message: "Backup files must be smaller than 50 MB."
+                            )
+                            return
+                        }
+                        let data = try Data(contentsOf: url)
+                        if data.count > Self.maxImportBytes {
+                            presentAlert(
+                                title: "File Too Large",
+                                message: "Backup files must be smaller than 50 MB."
+                            )
+                            return
+                        }
+                        pendingImportData = data
                         showRestoreModeDialog = true
                     } catch {
                         presentAlert(
@@ -393,7 +412,7 @@ public struct SettingsView: View {
                 }
             }
 
-            if let shareURL = try? temporaryBackupURL(filename: "ironline-backup-\(timestampStamp()).json", content: jsonBackupDataOrEmpty()) {
+            if let shareURL = cachedJSONShareURL {
                 ShareLink(item: shareURL) {
                     Label("Share JSON Backup", systemImage: "square.and.arrow.up")
                         .foregroundStyle(IronlineTheme.textPrimary)
@@ -435,11 +454,7 @@ public struct SettingsView: View {
             }
             .disabled(completedSessions.isEmpty)
 
-            if !completedSessions.isEmpty,
-               let csvURL = try? temporaryBackupURL(
-                   filename: "ironline-history-\(timestampStamp()).csv",
-                   content: Data(BackupService.exportCSV(sessions: completedSessions, unit: preferences.weightUnit).utf8)
-               ) {
+            if !completedSessions.isEmpty, let csvURL = cachedCSVShareURL {
                 ShareLink(item: csvURL) {
                     Label("Share CSV History", systemImage: "square.and.arrow.up")
                         .foregroundStyle(IronlineTheme.textPrimary)
@@ -451,6 +466,9 @@ public struct SettingsView: View {
             Text("\(completedSessions.count) completed \(completedSessions.count == 1 ? "workout" : "workouts") stored locally on this device.")
         }
         .listRowBackground(IronlineTheme.surface)
+        .task(id: "\(completedSessions.count)-\(preferences.weightUnit.rawValue)") {
+            refreshCachedShareURLs()
+        }
     }
 
     private var aboutSection: some View {
@@ -539,8 +557,23 @@ public struct SettingsView: View {
         }
     }
 
-    private func jsonBackupDataOrEmpty() -> Data {
-        (try? BackupService.exportJSON(context: modelContext)) ?? Data()
+    private func refreshCachedShareURLs() {
+        let stamp = timestampStamp()
+        if let jsonData = try? BackupService.exportJSON(context: modelContext) {
+            cachedJSONShareURL = try? temporaryBackupURL(
+                filename: "ironline-backup-\(stamp).json",
+                content: jsonData
+            )
+        }
+        if !completedSessions.isEmpty {
+            let csv = BackupService.exportCSV(sessions: completedSessions, unit: preferences.weightUnit)
+            cachedCSVShareURL = try? temporaryBackupURL(
+                filename: "ironline-history-\(stamp).csv",
+                content: Data(csv.utf8)
+            )
+        } else {
+            cachedCSVShareURL = nil
+        }
     }
 
     private func temporaryBackupURL(filename: String, content: Data) throws -> URL {
@@ -551,6 +584,7 @@ public struct SettingsView: View {
 
     private func timestampStamp() -> String {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Date())
     }

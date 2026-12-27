@@ -652,10 +652,15 @@ public enum BackupService {
     }
 
     private static func escapeCSVField(_ field: String) -> String {
-        if field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r") {
-            let escaped = field.replacingOccurrences(of: "\"", with: "\"\"")
+        var sanitized = field
+        if let first = sanitized.first,
+           first == "=" || first == "+" || first == "-" || first == "@" || first == "\t" || first == "\r" {
+            sanitized = "'" + sanitized
+        }
+        if sanitized.contains(",") || sanitized.contains("\"") || sanitized.contains("\n") || sanitized.contains("\r") {
+            let escaped = sanitized.replacingOccurrences(of: "\"", with: "\"\"")
             return "\"\(escaped)\""
         }
-        return field
+        return sanitized
     }
 }

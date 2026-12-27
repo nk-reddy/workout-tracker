@@ -86,8 +86,7 @@ public struct HistoryView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 headerControls
                     .padding(.horizontal, IronlineTheme.spacingL)
                     .padding(.top, IronlineTheme.spacingS)
@@ -124,7 +123,6 @@ public struct HistoryView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.large)
             #endif
-        }
     }
 
     private var headerControls: some View {
