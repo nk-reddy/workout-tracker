@@ -68,6 +68,15 @@ public struct RestTimerBar: View {
             let snapshot = RestTimerEngine.snapshot(for: session, now: context.date)
             barContent(snapshot: snapshot, now: context.date)
         }
+        .task(id: session.timerStatus) {
+            guard session.timerStatus == .finished else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled, session.timerStatus == .finished else { return }
+            let now = Date()
+            RestTimerEngine.skip(session: session, now: now)
+            WorkoutSessionService.saveContext(modelContext)
+            RestTimerSync.sync(session: session, preferences: preferences, now: now)
+        }
     }
 
     private func barContent(snapshot: RestTimerSnapshot, now: Date) -> some View {
@@ -140,6 +149,16 @@ public struct RestTimerBar: View {
             }
             .ignoresSafeArea(edges: .bottom)
         }
+        .task(id: snapshot.status) {
+            guard snapshot.status == .finished else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            guard RestTimerEngine.snapshot(for: session, now: .now).status == .finished else { return }
+            let resetNow = Date.now
+            RestTimerEngine.skip(session: session, now: resetNow)
+            WorkoutSessionService.saveContext(modelContext)
+            RestTimerSync.sync(session: session, preferences: preferences, now: resetNow)
+        }
     }
 
     private func idleRow(now: Date) -> some View {
@@ -166,22 +185,26 @@ public struct RestTimerBar: View {
 
             Spacer()
 
-            Button {
-                startRest(duration: duration, now: now)
-            } label: {
-                Text("Start")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 36)
-                    .background(IronlineTheme.surfaceElevated, in: Capsule(style: .continuous))
-                    .frame(minHeight: IronlineTheme.minTouchTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Start \(duration) second rest timer")
-            .accessibilityIdentifier("timer.start")
+            startRestButton(duration: duration, now: now)
         }
+    }
+
+    private func startRestButton(duration: Int, now: Date) -> some View {
+        Button {
+            startRest(duration: duration, now: now)
+        } label: {
+            Text("Start Rest")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(IronlineTheme.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 36)
+                .background(IronlineTheme.surfaceElevated, in: Capsule(style: .continuous))
+                .frame(minHeight: IronlineTheme.minTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Start \(duration) second rest timer")
+        .accessibilityIdentifier("timer.start")
     }
 
     private func activeRow(snapshot: RestTimerSnapshot, now: Date) -> some View {
@@ -294,21 +317,7 @@ public struct RestTimerBar: View {
 
             Spacer()
 
-            Button {
-                skip(now: now)
-            } label: {
-                Text("Done")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.accentInk)
-                    .padding(.horizontal, 18)
-                    .frame(height: 34)
-                    .background(IronlineTheme.success, in: Capsule(style: .continuous))
-                    .frame(minHeight: IronlineTheme.minTouchTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss rest complete notice")
-            .accessibilityIdentifier("timer.done")
+            startRestButton(duration: idleDurationSeconds, now: now)
         }
     }
 

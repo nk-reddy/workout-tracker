@@ -8,6 +8,7 @@ public struct TodayView: View {
     public let onResumeActive: (WorkoutSession) -> Void
     public let onOpenRoutines: () -> Void
 
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var allSessions: [WorkoutSession]
     @Query(sort: \WorkoutSplit.sortOrder) private var splits: [WorkoutSplit]
     @Query private var preferencesList: [AppPreferences]
@@ -81,10 +82,18 @@ public struct TodayView: View {
             .first
     }
 
-    private var remainingPrimaryDays: [WorkoutDay] {
-        guard let split = primarySplit else { return [] }
-        let excludedIDs = Set([activeSession?.sourceDayID, nextDay?.id].compactMap { $0 })
-        return split.sortedDays.filter { !excludedIDs.contains($0.id) }
+    private var nonEmptySplits: [WorkoutSplit] {
+        splits
+            .filter { !$0.sortedDays.isEmpty }
+            .sorted { lhs, rhs in
+                if lhs.isActive != rhs.isActive { return lhs.isActive && !rhs.isActive }
+                if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+                return lhs.createdAt < rhs.createdAt
+            }
+    }
+
+    private var primaryDays: [WorkoutDay] {
+        primarySplit?.sortedDays ?? []
     }
 
     private var otherSplits: [WorkoutSplit] {
@@ -98,14 +107,14 @@ public struct TodayView: View {
     }
 
     private var hasRoutinesListContent: Bool {
-        !remainingPrimaryDays.isEmpty || !otherSplits.isEmpty
+        !primaryDays.isEmpty || !otherSplits.isEmpty
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
                 if let activeSession {
-                    activeWorkoutSection(activeSession)
+                    activeWorkoutCard(activeSession)
                 } else {
                     upNextFocalCard
                 }
@@ -121,17 +130,7 @@ public struct TodayView: View {
         .navigationBarTitleDisplayMode(.large)
     }
 
-    // MARK: - Active Workout Section
-
-    private func activeWorkoutSection(_ session: WorkoutSession) -> some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            activeWorkoutCard(session)
-
-            if let upcoming = nextDay, upcoming.id != session.sourceDayID {
-                compactNextRow(upcoming)
-            }
-        }
-    }
+    // MARK: - Active Workout Card
 
     private func activeWorkoutCard(_ session: WorkoutSession) -> some View {
         let shape = RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous)
@@ -202,54 +201,6 @@ public struct TodayView: View {
             .background(shape.fill(IronlineTheme.surface))
             .overlay(shape.strokeBorder(IronlineTheme.accent.opacity(0.35), lineWidth: 0.75))
         }
-    }
-
-    private func compactNextRow(_ day: WorkoutDay) -> some View {
-        HStack(spacing: IronlineTheme.spacingM) {
-            HStack(spacing: 4) {
-                Text("Next:")
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                Text(day.name)
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .fontWeight(.medium)
-            }
-            .font(.subheadline)
-            .lineLimit(1)
-
-            Spacer(minLength: IronlineTheme.spacingS)
-
-            Button {
-                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                onStartDay(day)
-            } label: {
-                Text("Start")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(IronlineTheme.accent)
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if rotationDayCount > 1 {
-                Button {
-                    HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                    WorkoutSessionService.skipRotationDay(day, in: splits)
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        rotationRevision += 1
-                    }
-                } label: {
-                    Text("Skip")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("workout.skipRotation")
-            }
-        }
-        .padding(.horizontal, IronlineTheme.spacingXS)
-        .padding(.vertical, 2)
     }
 
     // MARK: - Next Up Focal Card (Idle State)
@@ -348,22 +299,19 @@ public struct TodayView: View {
         }
     }
 
-    // MARK: - Deduplicated Routines Section
+    // MARK: - Routines Section
 
     @ViewBuilder
     private var routinesSection: some View {
         if hasRoutinesListContent || nextDay != nil || activeSession != nil {
             VStack(alignment: .leading, spacing: 0) {
-                if !remainingPrimaryDays.isEmpty, let split = primarySplit {
-                    Text(split.name)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                        .padding(.bottom, IronlineTheme.spacingS)
+                if !primaryDays.isEmpty, let split = primarySplit {
+                    splitHeader(split)
                 }
 
                 HairlineDivider()
 
-                ForEach(remainingPrimaryDays) { day in
+                ForEach(primaryDays) { day in
                     routineRow(day)
                     HairlineDivider()
                 }
@@ -381,19 +329,80 @@ public struct TodayView: View {
         }
     }
 
+    @ViewBuilder
+    private func splitHeader(_ split: WorkoutSplit) -> some View {
+        if nonEmptySplits.count > 1 {
+            Menu {
+                ForEach(nonEmptySplits) { candidate in
+                    Button {
+                        switchActiveSplit(to: candidate)
+                    } label: {
+                        if candidate.id == split.id {
+                            Label(candidate.name, systemImage: "checkmark")
+                        } else {
+                            Text(candidate.name)
+                        }
+                    }
+                }
+
+                Divider()
+
+                Button {
+                    HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                    onOpenRoutines()
+                } label: {
+                    Label("Manage splits", systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(split.name)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .padding(.bottom, IronlineTheme.spacingS)
+                .contentShape(Rectangle())
+            }
+        } else {
+            Text(split.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .padding(.bottom, IronlineTheme.spacingS)
+        }
+    }
+
     private func routineRow(_ day: WorkoutDay) -> some View {
         let exerciseCount = day.sortedExercises.count
         let countText = exerciseCount == 1 ? "1 exercise" : "\(exerciseCount) exercises"
+        let isInProgress = activeSession?.sourceDayID == day.id
+        let isNext = !isInProgress && nextDay?.id == day.id
+        let statusText: String? = isInProgress ? "In progress" : (isNext ? "Next" : nil)
+        let accessibilityText = statusText.map { "\(day.name), \($0), \(countText)" } ?? "\(day.name), \(countText)"
 
         return Button {
             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
             onStartDay(day)
         } label: {
             HStack(spacing: IronlineTheme.spacingM) {
-                Text(day.name)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .lineLimit(1)
+                HStack(spacing: IronlineTheme.spacingS) {
+                    Text(day.name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .lineLimit(1)
+
+                    if let statusText {
+                        Text(statusText)
+                            .font(IronlineTheme.captionLabel)
+                            .foregroundStyle(IronlineTheme.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule().fill(IronlineTheme.accentSoft)
+                            )
+                            .layoutPriority(1)
+                    }
+                }
 
                 Spacer(minLength: IronlineTheme.spacingS)
 
@@ -410,7 +419,7 @@ public struct TodayView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(day.name), \(countText)")
+        .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("workout.routine.\(day.name)")
     }
 
@@ -474,6 +483,21 @@ public struct TodayView: View {
     }
 
     // MARK: - Helpers
+
+    private func switchActiveSplit(to selectedSplit: WorkoutSplit) {
+        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+        for existing in splits {
+            let shouldBeActive = existing.id == selectedSplit.id
+            if existing.isActive != shouldBeActive {
+                existing.isActive = shouldBeActive
+                existing.updatedAt = Date()
+            }
+        }
+        WorkoutSessionService.saveContext(modelContext)
+        withAnimation(.easeOut(duration: 0.18)) {
+            rotationRevision += 1
+        }
+    }
 
     private func routineStatsLabel(for day: WorkoutDay) -> String {
         let exercises = day.sortedExercises

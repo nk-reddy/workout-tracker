@@ -249,11 +249,7 @@ public struct ActiveWorkoutView: View {
             titleVisibility: .visible
         ) {
             Button("Discard Workout", role: .destructive) {
-                HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
-                WorkoutSessionService.discardWorkout(session, context: modelContext)
-                LiveActivityService.shared.end()
-                NotificationService.shared.cancelRestTimerNotifications()
-                onDismiss()
+                discardWorkout()
             }
             Button("Keep Logging", role: .cancel) {}
         } message: {
@@ -278,24 +274,16 @@ public struct ActiveWorkoutView: View {
         } message: {
             Text("All sets for this exercise in the current session will be removed.")
         }
-        .confirmationDialog(
-            "No Completed Sets",
-            isPresented: $showingEmptyFinishDialog,
-            titleVisibility: .visible
-        ) {
-            Button("Finish Anyway") {
+        .alert("No Sets Completed", isPresented: $showingEmptyFinishDialog) {
+            Button("Keep Training", role: .cancel) {}
+            Button("Save Empty Workout") {
                 completeWorkout()
             }
             Button("Discard Workout", role: .destructive) {
-                HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
-                WorkoutSessionService.discardWorkout(session, context: modelContext)
-                LiveActivityService.shared.end()
-                NotificationService.shared.cancelRestTimerNotifications()
-                onDismiss()
+                discardWorkout()
             }
-            Button("Keep Logging", role: .cancel) {}
         } message: {
-            Text("You haven't checked off any sets yet.")
+            Text("You haven't completed any sets in this workout yet.")
         }
     }
 
@@ -650,6 +638,14 @@ public struct ActiveWorkoutView: View {
         }
 
         onFinished(session)
+    }
+
+    private func discardWorkout() {
+        HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
+        WorkoutSessionService.discardWorkout(session, context: modelContext)
+        LiveActivityService.shared.end()
+        NotificationService.shared.cancelRestTimerNotifications()
+        onDismiss()
     }
 
     private func stepWeight(setID: UUID, deltaDisplay: Double) {

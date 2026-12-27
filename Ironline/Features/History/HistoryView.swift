@@ -251,6 +251,24 @@ struct HistoryWorkoutRow: View {
         }
     }
 
+    private var exerciseAndSetSummary: String {
+        let exerciseCount = session.exercises.count
+        let setCount = session.completedSetCount
+        let exerciseWord = exerciseCount == 1 ? "exercise" : "exercises"
+        let setWord = setCount == 1 ? "set" : "sets"
+        return "\(exerciseCount) \(exerciseWord) · \(setCount) \(setWord)"
+    }
+
+    private var volumeSummaryLabel: String {
+        if session.totalVolumeKg > 0 {
+            return "Vol \(UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true))"
+        } else if session.completedSetCount > 0 {
+            return "Bodyweight"
+        } else {
+            return "No sets logged"
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: IronlineTheme.spacingM) {
             VStack(alignment: .leading, spacing: 3) {
@@ -272,14 +290,19 @@ struct HistoryWorkoutRow: View {
                     .font(.caption)
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .lineLimit(1)
+
+                Text(exerciseAndSetSummary)
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textTertiary)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: IronlineTheme.spacingS)
 
             VStack(alignment: .trailing, spacing: 3) {
-                Text(UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true))
+                Text(volumeSummaryLabel)
                     .font(IronlineTheme.tabularBody(.semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .foregroundStyle(session.totalVolumeKg > 0 ? IronlineTheme.textPrimary : IronlineTheme.textSecondary)
                     .lineLimit(1)
 
                 Text(UnitConverter.formatDuration(session.durationSeconds()))
