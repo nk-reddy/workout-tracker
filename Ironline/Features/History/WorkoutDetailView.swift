@@ -11,8 +11,10 @@ public struct WorkoutDetailView: View {
     @Query private var preferencesList: [AppPreferences]
 
     @State private var showDeleteConfirmation = false
-    @State private var editingNotes = false
     @State private var refreshToken = UUID()
+    @State private var hasPendingChanges = false
+    @State private var needsPRRecompute = false
+    @State private var isDeleting = false
     @FocusState private var isInputFocused: Bool
 
     public init(session: WorkoutSession) {
@@ -49,56 +51,74 @@ public struct WorkoutDetailView: View {
         return items
     }
 
-    private var dateRangeText: String {
+    private var headerSubtitle: String {
         let formatter = DateFormatter()
         formatter.dateFormat = "EEEE, MMM d, yyyy · h:mm a"
-        return formatter.string(from: session.finishedAt ?? session.startedAt)
+        let dateText = formatter.string(from: session.finishedAt ?? session.startedAt)
+        if let split = session.sourceSplitNameSnapshot, !split.isEmpty {
+            return "\(dateText) · \(split)"
+        }
+        return dateText
     }
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
+            VStack(alignment: .leading, spacing: 0) {
                 headerSection
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.top, IronlineTheme.spacingS)
+                    .padding(.bottom, IronlineTheme.spacingM)
 
-                metricsGrid
+                HairlineDivider()
+
+                summaryStatsRow
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.vertical, IronlineTheme.spacingM)
+
+                HairlineDivider()
 
                 if let comparison {
-                    comparisonCard(comparison)
+                    comparisonSection(comparison)
+                    HairlineDivider()
                 }
 
                 if !allSessionPRs.isEmpty {
-                    prHighlightsCard
+                    prHighlightsSection
+                    HairlineDivider()
                 }
 
-                notesCard
+                notesSection
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.vertical, IronlineTheme.spacingM)
 
-                VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                    SectionHeader(
-                        "Exercises",
-                        subtitle: "Tap any weight or rep value to edit inline"
-                    )
+                HairlineDivider()
 
-                    ForEach(session.sortedExercises, id: \.id) { exercise in
-                        exerciseCard(exercise)
-                    }
-                }
+                exercisesSection
 
-                SecondaryActionButton(
-                    "Delete Workout",
-                    icon: "trash",
-                    role: .destructive
-                ) {
+                HairlineDivider()
+
+                Button(role: .destructive) {
                     HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
                     showDeleteConfirmation = true
+                } label: {
+                    HStack(spacing: IronlineTheme.spacingS) {
+                        Image(systemName: "trash")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Delete Workout")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(IronlineTheme.danger)
+                    .frame(maxWidth: .infinity, minHeight: IronlineTheme.minTouchTarget)
+                    .contentShape(Rectangle())
                 }
-                .padding(.top, IronlineTheme.spacingS)
+                .buttonStyle(.plain)
+                .padding(.vertical, IronlineTheme.spacingM)
+                .padding(.horizontal, IronlineTheme.spacingL)
             }
-            .padding(.horizontal, IronlineTheme.spacingL)
-            .padding(.top, IronlineTheme.spacingS)
             .padding(.bottom, IronlineTheme.spacingXL + 48)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
-        .navigationTitle("Workout Details")
+        .navigationTitle("Workout")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -107,8 +127,9 @@ public struct WorkoutDetailView: View {
                 Spacer()
                 Button("Done") {
                     isInputFocused = false
+                    flushPendingChanges()
                 }
-                .font(.system(size: 15, weight: .bold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(IronlineTheme.accent)
             }
             ToolbarItem(placement: .primaryAction) {
@@ -121,9 +142,20 @@ public struct WorkoutDetailView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(IronlineTheme.textPrimary)
                 }
+                .accessibilityLabel("Workout options")
+            }
+        }
+        .onChange(of: isInputFocused) { _, focused in
+            if !focused {
+                flushPendingChanges()
+            }
+        }
+        .onDisappear {
+            if !isDeleting {
+                flushPendingChanges()
             }
         }
         .confirmationDialog(
@@ -140,81 +172,65 @@ public struct WorkoutDetailView: View {
         }
     }
 
+    // MARK: - Header
+
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+        VStack(alignment: .leading, spacing: 4) {
             TextField("Workout Name", text: $session.name)
-                .font(.system(size: 26, weight: .bold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(IronlineTheme.textPrimary)
                 .focused($isInputFocused)
+                .submitLabel(.done)
                 .onChange(of: session.name) { _, _ in
-                    saveChanges(recomputePRs: false)
+                    hasPendingChanges = true
+                }
+                .onSubmit {
+                    isInputFocused = false
+                    flushPendingChanges()
                 }
 
-            Text(dateRangeText)
-                .font(.system(size: 14, weight: .medium))
+            Text(headerSubtitle)
+                .font(.subheadline)
                 .foregroundStyle(IronlineTheme.textSecondary)
-
-            HStack(spacing: IronlineTheme.spacingS) {
-                if let split = session.sourceSplitNameSnapshot, !split.isEmpty {
-                    ChipTag(split, icon: "list.bullet.rectangle", color: IronlineTheme.textSecondary)
-                }
-                if session.accumulatedRestSeconds > 0 {
-                    ChipTag(
-                        "Rest \(UnitConverter.formatDuration(session.accumulatedRestSeconds))",
-                        icon: "timer",
-                        color: IronlineTheme.textSecondary
-                    )
-                }
-                if !allSessionPRs.isEmpty {
-                    let count = allSessionPRs.reduce(0) { $0 + $1.set.achievedPRTypes.count }
-                    InlineBadge(
-                        "\(count) PR\(count == 1 ? "" : "s")",
-                        icon: "trophy.fill",
-                        foreground: IronlineTheme.accentInk,
-                        background: IronlineTheme.accentFill
-                    )
-                }
-            }
         }
     }
 
-    private var metricsGrid: some View {
+    // MARK: - Borderless 4-Stat Summary Row
+
+    private var summaryStatsRow: some View {
         let _ = refreshToken
-        return LazyVGrid(
-            columns: [GridItem(.flexible(), spacing: IronlineTheme.spacingM), GridItem(.flexible(), spacing: IronlineTheme.spacingM)],
-            spacing: IronlineTheme.spacingM
-        ) {
-            MetricTile(
-                title: "Duration",
-                value: UnitConverter.formatDuration(session.durationSeconds()),
-                icon: "clock.fill",
-                tint: IronlineTheme.textPrimary
-            )
-            MetricTile(
-                title: "Volume",
+        return HStack(spacing: IronlineTheme.spacingS) {
+            statCell(label: "Duration", value: UnitConverter.formatDuration(session.durationSeconds()))
+            statCell(
+                label: "Volume",
                 value: UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true),
-                subtitle: UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: false),
-                icon: "scalemass.fill",
                 tint: IronlineTheme.accent
             )
-            MetricTile(
-                title: "Sets",
-                value: "\(session.completedSetCount)",
-                subtitle: "\(session.exercises.filter { $0.completedSetCount > 0 }.count) exercises",
-                icon: "checkmark.circle.fill",
-                tint: IronlineTheme.textPrimary
-            )
-            MetricTile(
-                title: "Reps",
-                value: "\(session.totalReps)",
-                subtitle: "Working + completed",
-                icon: "repeat",
-                tint: IronlineTheme.textPrimary
-            )
+            statCell(label: "Sets", value: "\(session.completedSetCount)")
+            statCell(label: "Reps", value: "\(session.totalReps)")
         }
     }
 
-    private func comparisonCard(_ comp: SessionComparison) -> some View {
+    private func statCell(label: String, value: String, tint: Color = IronlineTheme.textPrimary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased())
+                .font(.caption2.weight(.semibold))
+                .tracking(0.4)
+                .foregroundStyle(IronlineTheme.textTertiary)
+                .lineLimit(1)
+            Text(value)
+                .font(IronlineTheme.metricNumber(19))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Comparison vs Previous Session
+
+    private func comparisonSection(_ comp: SessionComparison) -> some View {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d"
         let prevDateString = formatter.string(from: comp.previousDate)
@@ -223,272 +239,301 @@ public struct WorkoutDetailView: View {
             let prefix = comp.volumeDeltaKg >= 0 ? "+" : "-"
             let formatted = UnitConverter.formatVolume(abs(comp.volumeDeltaKg), unit: unit, compact: true)
             if let pct = comp.volumeDeltaPercent {
-                let pctText = String(format: "%+.1f%%", pct)
-                return "\(prefix)\(formatted) (\(pctText))"
+                return "\(prefix)\(formatted) (\(String(format: "%+.0f%%", pct)))"
             }
             return "\(prefix)\(formatted)"
         }()
 
         let durationDeltaText: String = {
-            let absSec = abs(comp.durationDeltaSeconds)
             let prefix = comp.durationDeltaSeconds >= 0 ? "+" : "-"
-            return "\(prefix)\(UnitConverter.formatDuration(absSec))"
+            return "\(prefix)\(UnitConverter.formatDuration(abs(comp.durationDeltaSeconds)))"
         }()
 
-        let repsDeltaText = "\(comp.repsDelta >= 0 ? "+" : "")\(comp.repsDelta) reps"
-        let setsDeltaText = "\(comp.setsDelta >= 0 ? "+" : "")\(comp.setsDelta) sets"
+        let repsDeltaText = "\(comp.repsDelta >= 0 ? "+" : "")\(comp.repsDelta)"
+        let setsDeltaText = "\(comp.setsDelta >= 0 ? "+" : "")\(comp.setsDelta)"
 
-        return CardContainer(padding: IronlineTheme.spacingM + 2, isElevated: false) {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS + 2) {
-                HStack {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(IronlineTheme.accent)
-                    Text("vs. Previous \(comp.previousSessionName)")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(prevDateString)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(IronlineTheme.textTertiary)
-                }
+        return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("VS. \(comp.previousSessionName.uppercased())")
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(prevDateString)
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textTertiary)
+            }
 
-                HStack(spacing: IronlineTheme.spacingS) {
-                    deltaPill(
-                        label: "Volume",
-                        value: volumeDeltaText,
-                        isPositive: comp.volumeDeltaKg > 0,
-                        isNeutral: abs(comp.volumeDeltaKg) < 0.01
-                    )
-                    deltaPill(
-                        label: "Reps",
-                        value: repsDeltaText,
-                        isPositive: comp.repsDelta > 0,
-                        isNeutral: comp.repsDelta == 0
-                    )
-                }
-
-                HStack(spacing: IronlineTheme.spacingS) {
-                    deltaPill(
-                        label: "Sets",
-                        value: setsDeltaText,
-                        isPositive: comp.setsDelta > 0,
-                        isNeutral: comp.setsDelta == 0
-                    )
-                    deltaPill(
-                        label: "Duration",
-                        value: durationDeltaText,
-                        isPositive: comp.durationDeltaSeconds <= 0,
-                        isNeutral: comp.durationDeltaSeconds == 0
-                    )
-                }
+            HStack(spacing: IronlineTheme.spacingM) {
+                inlineDelta(
+                    label: "Vol",
+                    value: volumeDeltaText,
+                    isPositive: comp.volumeDeltaKg > 0,
+                    isNeutral: abs(comp.volumeDeltaKg) < 0.01
+                )
+                inlineDelta(
+                    label: "Sets",
+                    value: setsDeltaText,
+                    isPositive: comp.setsDelta > 0,
+                    isNeutral: comp.setsDelta == 0
+                )
+                inlineDelta(
+                    label: "Reps",
+                    value: repsDeltaText,
+                    isPositive: comp.repsDelta > 0,
+                    isNeutral: comp.repsDelta == 0
+                )
+                inlineDelta(
+                    label: "Time",
+                    value: durationDeltaText,
+                    isPositive: comp.durationDeltaSeconds <= 0,
+                    isNeutral: comp.durationDeltaSeconds == 0
+                )
             }
         }
+        .padding(.horizontal, IronlineTheme.spacingL)
+        .padding(.vertical, IronlineTheme.spacingM)
+        .background(IronlineTheme.surface.opacity(0.6))
     }
 
-    private func deltaPill(label: String, value: String, isPositive: Bool, isNeutral: Bool) -> some View {
-        let fg: Color = isNeutral ? IronlineTheme.textSecondary : (isPositive ? IronlineTheme.success : IronlineTheme.warning)
-        let bg: Color = isNeutral ? IronlineTheme.surfaceElevated : (isPositive ? IronlineTheme.successSoft : IronlineTheme.warningSoft)
+    private func inlineDelta(label: String, value: String, isPositive: Bool, isNeutral: Bool) -> some View {
+        let color: Color = isNeutral
+            ? IronlineTheme.textSecondary
+            : (isPositive ? IronlineTheme.success : IronlineTheme.warning)
 
         return VStack(alignment: .leading, spacing: 2) {
-            Text(label.uppercased())
-                .font(.system(size: 10, weight: .bold))
-                .tracking(0.4)
+            Text(label)
+                .font(.caption2)
                 .foregroundStyle(IronlineTheme.textTertiary)
             Text(value)
-                .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(fg)
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                .fill(bg)
-        )
     }
 
-    private var prHighlightsCard: some View {
-        CardContainer(
-            padding: IronlineTheme.spacingM + 2,
-            borderColor: IronlineTheme.accent.opacity(0.35),
-            fillColor: IronlineTheme.accentSoft.opacity(0.45)
-        ) {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                HStack(spacing: 6) {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 14, weight: .bold))
+    // MARK: - PR Highlights (only when achieved)
+
+    private var prHighlightsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "trophy.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.accent)
+                Text("PERSONAL RECORDS")
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.accent)
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.top, IronlineTheme.spacingM)
+            .padding(.bottom, IronlineTheme.spacingS)
+
+            ForEach(Array(allSessionPRs.enumerated()), id: \.element.set.id) { index, item in
+                HStack(spacing: IronlineTheme.spacingS) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.exerciseName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                        Text("\(UnitConverter.formatWeight(item.set.weightKg, unit: unit)) × \(item.set.actualReps)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    }
+                    Spacer()
+                    Text(item.set.achievedPRTypes.map(shortPRLabel).joined(separator: " · "))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(IronlineTheme.accent)
-                    Text("Personal Records Achieved")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(IronlineTheme.textPrimary)
                 }
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.vertical, IronlineTheme.spacingS)
 
-                ForEach(allSessionPRs, id: \.set.id) { item in
-                    HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.exerciseName)
-                                .font(.system(size: 14, weight: .semibold))
+                if index < allSessionPRs.count - 1 {
+                    HairlineDivider(leadingInset: IronlineTheme.spacingL)
+                }
+            }
+            .padding(.bottom, IronlineTheme.spacingXS)
+        }
+        .background(IronlineTheme.accentSoft.opacity(0.45))
+    }
+
+    // MARK: - Notes
+
+    private var notesSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("NOTES")
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(IronlineTheme.textSecondary)
+
+            TextField(
+                "Add notes about energy, form, or setup...",
+                text: $session.notes,
+                axis: .vertical
+            )
+            .font(.subheadline)
+            .foregroundStyle(IronlineTheme.textPrimary)
+            .lineLimit(1...6)
+            .focused($isInputFocused)
+            .onChange(of: session.notes) { _, _ in
+                hasPendingChanges = true
+            }
+        }
+    }
+
+    // MARK: - Exercises
+
+    private var exercisesSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("EXERCISES")
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                Spacer()
+                Text("Tap values to edit")
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textTertiary)
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.top, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingS)
+
+            ForEach(Array(session.sortedExercises.enumerated()), id: \.element.id) { index, exercise in
+                exerciseBlock(exercise)
+
+                if index < session.sortedExercises.count - 1 {
+                    HairlineDivider()
+                }
+            }
+        }
+    }
+
+    private func exerciseBlock(_ exercise: SessionExercise) -> some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            HStack(alignment: .top, spacing: IronlineTheme.spacingS) {
+                VStack(alignment: .leading, spacing: 2) {
+                    NavigationLink {
+                        ExerciseProgressView(
+                            exerciseID: exercise.exerciseID,
+                            exerciseName: exercise.exerciseNameSnapshot
+                        )
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(exercise.exerciseNameSnapshot)
+                                .font(.body.weight(.semibold))
                                 .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("\(UnitConverter.formatWeight(item.set.weightKg, unit: unit)) × \(item.set.actualReps)")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                        Spacer()
-                        HStack(spacing: 4) {
-                            ForEach(item.set.achievedPRTypes) { pr in
-                                InlineBadge(
-                                    shortPRLabel(pr),
-                                    icon: pr.iconName,
-                                    foreground: IronlineTheme.accentInk,
-                                    background: IronlineTheme.accentFill
-                                )
-                            }
+                                .multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.textTertiary)
                         }
                     }
-                    .padding(.vertical, 2)
-                }
-            }
-        }
-    }
+                    .buttonStyle(.plain)
 
-    private var notesCard: some View {
-        CardContainer(padding: IronlineTheme.spacingM + 2) {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                HStack {
-                    Label("Workout Notes", systemImage: "note.text")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                    Spacer()
-                }
-
-                TextField(
-                    "Add notes about energy, form, or setup...",
-                    text: $session.notes,
-                    axis: .vertical
-                )
-                .font(.system(size: 14))
-                .foregroundStyle(IronlineTheme.textPrimary)
-                .lineLimit(2...6)
-                .focused($isInputFocused)
-                .onChange(of: session.notes) { _, _ in
-                    saveChanges(recomputePRs: false)
-                }
-            }
-        }
-    }
-
-    private func exerciseCard(_ exercise: SessionExercise) -> some View {
-        CardContainer(padding: IronlineTheme.spacingM + 2) {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                HStack(alignment: .top, spacing: IronlineTheme.spacingS) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        NavigationLink {
-                            ExerciseProgressView(
-                                exerciseID: exercise.exerciseID,
-                                exerciseName: exercise.exerciseNameSnapshot
-                            )
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(exercise.exerciseNameSnapshot)
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                                    .multilineTextAlignment(.leading)
-                                Image(systemName: "chart.line.uptrend.xyaxis")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(IronlineTheme.accent)
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        HStack(spacing: 6) {
-                            ChipTag(exercise.muscleGroup.shortName, color: IronlineTheme.textSecondary)
-                            ChipTag(exercise.equipment.rawValue, color: IronlineTheme.textTertiary)
-                        }
-
-                        if let sub = exercise.substitutedFromName, !sub.isEmpty {
-                            Text("Substituted for \(sub)")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(IronlineTheme.info)
-                        }
-                    }
-
-                    Spacer()
-
-                    Text(UnitConverter.formatVolume(exercise.totalVolumeKg, unit: unit, compact: true))
-                        .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                    Text("\(exercise.muscleGroup.shortName) · \(exercise.equipment.rawValue)")
+                        .font(.caption)
                         .foregroundStyle(IronlineTheme.textSecondary)
+
+                    if let sub = exercise.substitutedFromName, !sub.isEmpty {
+                        Text("Substituted for \(sub)")
+                            .font(.caption)
+                            .foregroundStyle(IronlineTheme.info)
+                    }
                 }
 
-                // Inline exercise notes
+                Spacer()
+
+                Text(UnitConverter.formatVolume(exercise.totalVolumeKg, unit: unit, compact: true))
+                    .font(IronlineTheme.tabularBody(.semibold))
+                    .foregroundStyle(IronlineTheme.textSecondary)
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+
+            if !exercise.notes.isEmpty || isInputFocused {
                 TextField(
                     "Exercise notes...",
                     text: Binding(
                         get: { exercise.notes },
                         set: { newValue in
                             exercise.notes = newValue
-                            saveChanges(recomputePRs: false)
+                            hasPendingChanges = true
                         }
                     ),
                     axis: .vertical
                 )
-                .font(.system(size: 13))
+                .font(.caption)
                 .foregroundStyle(IronlineTheme.textSecondary)
                 .lineLimit(1...3)
                 .focused($isInputFocused)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                        .fill(IronlineTheme.surfaceInput)
-                )
+                .padding(.horizontal, IronlineTheme.spacingL)
+            }
 
-                // Table header
-                HStack(spacing: 6) {
-                    Text("SET")
-                        .frame(width: 44, alignment: .leading)
-                    Text(unit.symbol.uppercased())
-                        .frame(maxWidth: .infinity, alignment: .center)
-                    Text("REPS")
-                        .frame(width: 58, alignment: .center)
-                    Text("VOL")
-                        .frame(width: 64, alignment: .trailing)
-                    Text("PR")
-                        .frame(width: 28, alignment: .trailing)
-                }
-                .font(.system(size: 10, weight: .bold))
-                .tracking(0.5)
-                .foregroundStyle(IronlineTheme.textTertiary)
-                .padding(.horizontal, 4)
+            // Table header
+            HStack(spacing: 8) {
+                Text("SET")
+                    .frame(width: 44, alignment: .leading)
+                Text(unit.symbol.uppercased())
+                    .frame(maxWidth: .infinity, alignment: .center)
+                Text("REPS")
+                    .frame(width: 58, alignment: .center)
+                Text("VOL")
+                    .frame(width: 62, alignment: .trailing)
+                Text("")
+                    .frame(width: 20, alignment: .trailing)
+            }
+            .font(.caption2.weight(.semibold))
+            .tracking(0.4)
+            .foregroundStyle(IronlineTheme.textTertiary)
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.top, 2)
 
-                VStack(spacing: 6) {
-                    ForEach(exercise.sortedSets, id: \.id) { set in
-                        EditableLoggedSetRow(
-                            set: set,
-                            equipment: exercise.equipment,
-                            unit: unit,
-                            isInputFocused: $isInputFocused
-                        ) {
-                            saveChanges(recomputePRs: true)
+            VStack(spacing: 0) {
+                let sets = exercise.sortedSets
+                ForEach(Array(sets.enumerated()), id: \.element.id) { setIndex, set in
+                    EditableLoggedSetRow(
+                        set: set,
+                        equipment: exercise.equipment,
+                        unit: unit,
+                        isInputFocused: $isInputFocused,
+                        onDirty: {
+                            hasPendingChanges = true
+                            needsPRRecompute = true
+                        },
+                        onCommit: {
+                            flushPendingChanges()
                         }
+                    )
+                    .padding(.horizontal, IronlineTheme.spacingL)
+
+                    if setIndex < sets.count - 1 {
+                        HairlineDivider(leadingInset: IronlineTheme.spacingL)
                     }
                 }
             }
         }
+        .padding(.vertical, IronlineTheme.spacingM)
     }
 
-    private func saveChanges(recomputePRs: Bool) {
-        if recomputePRs {
+    // MARK: - Deferred Save & PR Evaluation
+
+    private func flushPendingChanges() {
+        guard hasPendingChanges || needsPRRecompute else { return }
+        if needsPRRecompute {
             AnalyticsEngine.evaluateAndStampPRs(for: session, history: completedSessions)
             refreshToken = UUID()
         }
         WorkoutSessionService.saveContext(modelContext)
+        hasPendingChanges = false
+        needsPRRecompute = false
     }
 
     private func deleteWorkout() {
+        isDeleting = true
+        hasPendingChanges = false
+        needsPRRecompute = false
         modelContext.delete(session)
         WorkoutSessionService.saveContext(modelContext)
         dismiss()
@@ -496,10 +541,10 @@ public struct WorkoutDetailView: View {
 
     private func shortPRLabel(_ pr: PRType) -> String {
         switch pr {
-        case .heaviestWeight: return "Weight"
-        case .estimatedOneRM: return "1RM"
-        case .maxReps: return "Reps"
-        case .bestVolume: return "Vol"
+        case .heaviestWeight: return "Weight PR"
+        case .estimatedOneRM: return "1RM PR"
+        case .maxReps: return "Reps PR"
+        case .bestVolume: return "Vol PR"
         }
     }
 }
@@ -509,32 +554,29 @@ private struct EditableLoggedSetRow: View {
     let equipment: Equipment
     let unit: WeightUnit
     var isInputFocused: FocusState<Bool>.Binding
+    let onDirty: () -> Void
     let onCommit: () -> Void
 
     @State private var weightText: String = ""
     @State private var repsText: String = ""
     @State private var hasValidationError = false
+    @State private var isSyncing = false
 
     private var isBodyweightZero: Bool {
         equipment == .bodyweight && set.weightKg <= 0
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            // Set number + type badge
+        HStack(spacing: 8) {
+            // Set number + compact type badge
             HStack(spacing: 4) {
                 Text("\(set.setNumber)")
-                    .font(.system(size: 14, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(IronlineTheme.tabularBody(.semibold))
                     .foregroundStyle(set.isCompleted ? IronlineTheme.textPrimary : IronlineTheme.textTertiary)
                 if let badge = set.setType.badge {
                     Text(badge)
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(setTypeColor(set.setType))
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(
-                            Capsule().fill(setTypeColor(set.setType).opacity(0.18))
-                        )
                 }
             }
             .frame(width: 44, alignment: .leading)
@@ -545,21 +587,19 @@ private struct EditableLoggedSetRow: View {
                 .keyboardType(.decimalPad)
                 #endif
                 .multilineTextAlignment(.center)
-                .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(IronlineTheme.textPrimary)
+                .font(IronlineTheme.tabularBody(.medium))
+                .foregroundStyle(hasValidationError ? IronlineTheme.danger : IronlineTheme.textPrimary)
                 .focused(isInputFocused)
                 .frame(maxWidth: .infinity, minHeight: 38)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
                         .fill(IronlineTheme.surfaceInput)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(hasValidationError ? IronlineTheme.danger : IronlineTheme.border, lineWidth: 1)
-                        )
                 )
                 .onChange(of: weightText) { _, newValue in
-                    commitWeight(newValue)
+                    guard !isSyncing else { return }
+                    applyWeight(newValue)
                 }
+                .onSubmit(onCommit)
 
             // Editable reps
             TextField("0", text: $repsText)
@@ -567,50 +607,43 @@ private struct EditableLoggedSetRow: View {
                 .keyboardType(.numberPad)
                 #endif
                 .multilineTextAlignment(.center)
-                .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(IronlineTheme.tabularBody(.medium))
                 .foregroundStyle(IronlineTheme.textPrimary)
                 .focused(isInputFocused)
                 .frame(width: 58)
                 .frame(minHeight: 38)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
                         .fill(IronlineTheme.surfaceInput)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(IronlineTheme.border, lineWidth: 1)
-                        )
                 )
                 .onChange(of: repsText) { _, newValue in
-                    commitReps(newValue)
+                    guard !isSyncing else { return }
+                    applyReps(newValue)
                 }
+                .onSubmit(onCommit)
 
             // Volume
             Text(set.setType == .warmup ? "—" : UnitConverter.formatVolume(set.volumeKg, unit: unit, compact: true))
-                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(IronlineTheme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .frame(width: 64, alignment: .trailing)
+                .frame(width: 62, alignment: .trailing)
 
-            // PR icon
+            // PR icon (only when achieved)
             Group {
                 if !set.achievedPRTypes.isEmpty {
                     Image(systemName: "trophy.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(IronlineTheme.accent)
                         .accessibilityLabel(set.achievedPRTypes.map(\.rawValue).joined(separator: ", "))
                 } else {
                     Color.clear
                 }
             }
-            .frame(width: 28, alignment: .trailing)
+            .frame(width: 20, alignment: .trailing)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                .fill(set.isCompleted ? IronlineTheme.surfaceElevated.opacity(0.6) : Color.clear)
-        )
+        .padding(.vertical, 6)
         .onAppear {
             syncTextFromModel()
         }
@@ -620,6 +653,7 @@ private struct EditableLoggedSetRow: View {
     }
 
     private func syncTextFromModel() {
+        isSyncing = true
         if isBodyweightZero {
             weightText = ""
         } else {
@@ -627,15 +661,16 @@ private struct EditableLoggedSetRow: View {
         }
         repsText = "\(set.actualReps)"
         hasValidationError = false
+        isSyncing = false
     }
 
-    private func commitWeight(_ raw: String) {
+    private func applyWeight(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             hasValidationError = false
             if set.weightKg != 0 {
                 set.weightKg = 0
-                onCommit()
+                onDirty()
             }
             return
         }
@@ -648,11 +683,11 @@ private struct EditableLoggedSetRow: View {
         let newKg = UnitConverter.storageKg(value, from: unit)
         if abs(newKg - set.weightKg) > 0.0001 {
             set.weightKg = newKg
-            onCommit()
+            onDirty()
         }
     }
 
-    private func commitReps(_ raw: String) {
+    private func applyReps(_ raw: String) {
         let digitsOnly = raw.filter(\.isNumber)
         if digitsOnly != raw {
             repsText = digitsOnly
@@ -661,14 +696,14 @@ private struct EditableLoggedSetRow: View {
         if digitsOnly.isEmpty {
             if set.actualReps != 0 {
                 set.actualReps = 0
-                onCommit()
+                onDirty()
             }
             return
         }
         guard let reps = Int(digitsOnly), reps >= 0, reps <= 500 else { return }
         if reps != set.actualReps {
             set.actualReps = reps
-            onCommit()
+            onDirty()
         }
     }
 

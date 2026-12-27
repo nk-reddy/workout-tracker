@@ -21,13 +21,7 @@ enum RestTimerSync {
                 session: session,
                 enabled: preferences.liveActivityEnabled
             )
-        case .paused:
-            NotificationService.shared.cancelRestTimerNotifications()
-            LiveActivityService.shared.startOrUpdate(
-                session: session,
-                enabled: preferences.liveActivityEnabled
-            )
-        case .finished:
+        case .paused, .finished:
             NotificationService.shared.cancelRestTimerNotifications()
             LiveActivityService.shared.startOrUpdate(
                 session: session,
@@ -40,10 +34,12 @@ enum RestTimerSync {
     }
 }
 
-/// Sticky compact rest timer bar pinned to the bottom of ActiveWorkoutView when a timer is active, paused, or finished.
+/// Persistent calm rest timer bar anchored inside ActiveWorkoutView's bottom safe-area inset.
+/// Always visible in all timer states (idle / running / paused / finished) so layout never jumps.
 public struct RestTimerBar: View {
     public let session: WorkoutSession
     public let preferences: AppPreferences
+    public let targetExercise: SessionExercise?
     public let onExpand: () -> Void
 
     @Environment(\.modelContext) private var modelContext
@@ -51,173 +47,253 @@ public struct RestTimerBar: View {
     public init(
         session: WorkoutSession,
         preferences: AppPreferences,
+        targetExercise: SessionExercise? = nil,
         onExpand: @escaping () -> Void
     ) {
         self.session = session
         self.preferences = preferences
+        self.targetExercise = targetExercise
         self.onExpand = onExpand
     }
 
+    private var idleDurationSeconds: Int {
+        if let rest = targetExercise?.restSeconds, rest > 0 {
+            return rest
+        }
+        return max(15, preferences.defaultRestSeconds)
+    }
+
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let snapshot = RestTimerEngine.snapshot(for: session, now: context.date)
-            if snapshot.status != .idle {
-                barContent(snapshot: snapshot, now: context.date)
-            }
+            barContent(snapshot: snapshot, now: context.date)
         }
     }
 
     private func barContent(snapshot: RestTimerSnapshot, now: Date) -> some View {
-        let accentColor: Color = {
+        let isActive = snapshot.status != .idle
+        let progressBarColor: Color = {
             switch snapshot.status {
-            case .running: return IronlineTheme.accent
+            case .running: return IronlineTheme.accentFill
             case .paused: return IronlineTheme.warning
             case .finished: return IronlineTheme.success
-            case .idle: return IronlineTheme.accent
+            case .idle: return .clear
             }
         }()
 
-        let statusText: String = {
+        // Progress depletes left-to-right while running/paused.
+        let remainingFraction: Double = {
             switch snapshot.status {
-            case .running: return "RESTING"
-            case .paused: return "PAUSED"
-            case .finished: return "REST COMPLETE"
-            case .idle: return ""
-            }
-        }()
-
-        let progressFraction: Double = {
-            switch snapshot.status {
-            case .finished: return 1.0
-            default: return min(max(snapshot.progress, 0), 1)
+            case .running:
+                guard let endDate = snapshot.endDate, snapshot.totalDurationSeconds > 0 else { return 0 }
+                let raw = endDate.timeIntervalSince(now)
+                return min(max(raw / Double(snapshot.totalDurationSeconds), 0), 1)
+            case .paused:
+                return min(max(1.0 - snapshot.progress, 0), 1)
+            case .finished:
+                return 1.0
+            case .idle:
+                return 0
             }
         }()
 
         return VStack(spacing: 0) {
-            // Subtle progress strip across the top edge of the sticky bar
+            // Top 2pt depleting progress line (hairline when idle so height stays constant)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Rectangle()
-                        .fill(IronlineTheme.border)
-                    Rectangle()
-                        .fill(accentColor)
-                        .frame(width: max(0, geo.size.width * progressFraction))
-                        .animation(.linear(duration: 0.2), value: progressFraction)
+                        .fill(IronlineTheme.hairline)
+                    if isActive {
+                        Rectangle()
+                            .fill(progressBarColor)
+                            .frame(width: max(0, geo.size.width * remainingFraction))
+                            .animation(.linear(duration: 0.35), value: remainingFraction)
+                    }
                 }
             }
-            .frame(height: 3)
+            .frame(height: 2)
 
-            HStack(spacing: IronlineTheme.spacingS) {
-                // Tappable body expands full RestTimerOverlay
-                Button {
-                    HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                    onExpand()
-                } label: {
-                    HStack(spacing: IronlineTheme.spacingM) {
-                        ZStack {
-                            Circle()
-                                .fill(accentColor.opacity(0.16))
-                                .frame(width: 40, height: 40)
-                            Image(systemName: snapshot.status == .finished ? "checkmark" : (snapshot.status == .paused ? "pause.fill" : "timer"))
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(accentColor)
-                        }
+            Group {
+                switch snapshot.status {
+                case .idle:
+                    idleRow(now: now)
+                case .running, .paused:
+                    activeRow(snapshot: snapshot, now: now)
+                case .finished:
+                    finishedRow(now: now)
+                }
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .frame(minHeight: 54)
+        }
+        .background(IronlineTheme.background.opacity(0.96))
+        .background(.ultraThinMaterial)
+    }
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(snapshot.status == .finished ? "0:00" : UnitConverter.formatCountdown(snapshot.remainingSeconds))
-                                    .font(IronlineTheme.metricNumber(22))
-                                    .foregroundStyle(snapshot.status == .finished ? IronlineTheme.success : IronlineTheme.textPrimary)
-                                    .contentTransition(.numericText())
+    private func idleRow(now: Date) -> some View {
+        let duration = idleDurationSeconds
+        return HStack(spacing: IronlineTheme.spacingM) {
+            Button {
+                HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                onExpand()
+            } label: {
+                HStack(spacing: IronlineTheme.spacingS) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                    Text("Rest · \(UnitConverter.formatCountdown(duration))")
+                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                }
+                .frame(minHeight: IronlineTheme.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Rest timer \(UnitConverter.formatCountdown(duration)). Tap to adjust.")
 
-                                Text(statusText)
-                                    .font(.system(size: 10, weight: .bold))
-                                    .tracking(0.6)
-                                    .foregroundStyle(accentColor)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(accentColor.opacity(0.15), in: Capsule())
-                            }
+            Spacer()
 
-                            Text(snapshot.exerciseName ?? "Tap for controls")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
-                    }
+            Button {
+                startRest(duration: duration, now: now)
+            } label: {
+                Text("Start")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(IronlineTheme.surfaceElevated, in: Capsule(style: .continuous))
+                    .frame(minHeight: IronlineTheme.minTouchTarget)
                     .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open rest timer, \(UnitConverter.formatCountdown(snapshot.remainingSeconds)) remaining")
-
-                // Inline quick controls (>= 44pt targets)
-                if snapshot.status != .finished {
-                    Button {
-                        adjust(by: -15, now: now)
-                    } label: {
-                        Text("-15")
-                            .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(IronlineTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Subtract 15 seconds")
-
-                    Button {
-                        adjust(by: 15, now: now)
-                    } label: {
-                        Text("+15")
-                            .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(IronlineTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add 15 seconds")
-
-                    Button {
-                        togglePauseResume(status: snapshot.status, now: now)
-                    } label: {
-                        Image(systemName: snapshot.status == .running ? "pause.fill" : "play.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(snapshot.status == .running ? IronlineTheme.textPrimary : IronlineTheme.accentInk)
-                            .frame(width: 44, height: 44)
-                            .background(
-                                snapshot.status == .running ? IronlineTheme.surfaceElevated : IronlineTheme.accentFill,
-                                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(snapshot.status == .running ? "Pause rest timer" : "Resume rest timer")
-                }
-
-                Button {
-                    skip(now: now)
-                } label: {
-                    Image(systemName: snapshot.status == .finished ? "checkmark" : "xmark")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(snapshot.status == .finished ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                        .frame(width: 44, height: 44)
-                        .background(
-                            snapshot.status == .finished ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated,
-                            in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(snapshot.status == .finished ? "Dismiss rest timer" : "Skip rest timer")
             }
-            .padding(.horizontal, IronlineTheme.spacingM)
-            .padding(.vertical, IronlineTheme.spacingS)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Start \(duration) second rest timer")
         }
-        .background(IronlineTheme.surface)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(IronlineTheme.border.opacity(0.6))
-                .frame(height: 0.5)
+    }
+
+    private func activeRow(snapshot: RestTimerSnapshot, now: Date) -> some View {
+        let isRunning = snapshot.status == .running
+        return HStack(spacing: IronlineTheme.spacingXS) {
+            Button {
+                HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                onExpand()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(UnitConverter.formatCountdown(snapshot.remainingSeconds))
+                        .font(IronlineTheme.metricNumber(24))
+                        .foregroundStyle(isRunning ? IronlineTheme.textPrimary : IronlineTheme.warning)
+                        .contentTransition(.numericText())
+                    if !isRunning {
+                        Text("Paused")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(IronlineTheme.warning)
+                    }
+                }
+                .frame(minHeight: IronlineTheme.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open rest timer, \(UnitConverter.formatCountdown(snapshot.remainingSeconds)) remaining")
+
+            Spacer(minLength: 4)
+
+            Button {
+                adjust(by: -15, now: now)
+            } label: {
+                Text("−15")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Subtract 15 seconds")
+
+            Button {
+                adjust(by: 15, now: now)
+            } label: {
+                Text("+15")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(IronlineTheme.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add 15 seconds")
+
+            Button {
+                togglePauseResume(status: snapshot.status, now: now)
+            } label: {
+                Image(systemName: isRunning ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isRunning ? IronlineTheme.textPrimary : IronlineTheme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isRunning ? "Pause rest timer" : "Resume rest timer")
+
+            Button {
+                skip(now: now)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Skip rest timer")
         }
-        .shadow(color: Color.black.opacity(0.35), radius: 14, y: -4)
+    }
+
+    private func finishedRow(now: Date) -> some View {
+        HStack(spacing: IronlineTheme.spacingM) {
+            Button {
+                HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                onExpand()
+            } label: {
+                HStack(spacing: IronlineTheme.spacingS) {
+                    Circle()
+                        .fill(IronlineTheme.accentFill)
+                        .frame(width: 8, height: 8)
+                    Text("Rest Complete")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                }
+                .frame(minHeight: IronlineTheme.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                skip(now: now)
+            } label: {
+                Text("Done")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(IronlineTheme.accentInk)
+                    .padding(.horizontal, 18)
+                    .frame(height: 36)
+                    .background(IronlineTheme.accentFill, in: Capsule(style: .continuous))
+                    .frame(minHeight: IronlineTheme.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss rest complete notice")
+        }
+    }
+
+    private func startRest(duration: Int, now: Date) {
+        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+        RestTimerEngine.start(
+            session: session,
+            durationSeconds: max(15, duration),
+            exercise: targetExercise,
+            now: now
+        )
+        WorkoutSessionService.saveContext(modelContext)
+        RestTimerSync.sync(session: session, preferences: preferences, now: now)
     }
 
     private func adjust(by seconds: Int, now: Date) {
@@ -246,66 +322,95 @@ public struct RestTimerBar: View {
     }
 }
 
-/// Full-height sheet rest timer with large countdown ring, huge thumb-friendly adjustments, and playback controls.
+/// Focused sheet rest timer with large countdown ring, thumb-friendly ±15/±30s adjustments, and playback controls.
 public struct RestTimerOverlay: View {
     public let session: WorkoutSession
     public let preferences: AppPreferences
+    public let targetExercise: SessionExercise?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
-    public init(session: WorkoutSession, preferences: AppPreferences) {
+    @State private var idleSelectedSeconds: Int = 90
+    private let presets = [60, 90, 120, 180]
+
+    public init(
+        session: WorkoutSession,
+        preferences: AppPreferences,
+        targetExercise: SessionExercise? = nil
+    ) {
         self.session = session
         self.preferences = preferences
+        self.targetExercise = targetExercise
+    }
+
+    private var initialIdleSeconds: Int {
+        if let rest = targetExercise?.restSeconds, rest > 0 {
+            return rest
+        }
+        return max(15, preferences.defaultRestSeconds)
     }
 
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let snapshot = RestTimerEngine.snapshot(for: session, now: context.date)
             overlayContent(snapshot: snapshot, now: context.date)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
+        .onAppear {
+            idleSelectedSeconds = initialIdleSeconds
+        }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 
     private func overlayContent(snapshot: RestTimerSnapshot, now: Date) -> some View {
-        let accentColor: Color = {
+        let isIdle = snapshot.status == .idle
+        let isFinished = snapshot.status == .finished
+        let isPaused = snapshot.status == .paused
+
+        let ringColor: Color = {
             switch snapshot.status {
             case .running: return IronlineTheme.accentFill
             case .paused: return IronlineTheme.warning
             case .finished: return IronlineTheme.success
-            case .idle: return IronlineTheme.accentFill
+            case .idle: return IronlineTheme.surfaceElevated
             }
         }()
 
-        let statusBadge: (text: String, color: Color) = {
+        let statusText: String = {
             switch snapshot.status {
-            case .running: return ("RESTING", IronlineTheme.accent)
-            case .paused: return ("PAUSED", IronlineTheme.warning)
-            case .finished: return ("TIME'S UP", IronlineTheme.success)
-            case .idle: return ("READY", IronlineTheme.textSecondary)
+            case .running: return "RESTING"
+            case .paused: return "PAUSED"
+            case .finished: return "REST COMPLETE"
+            case .idle: return "READY"
             }
         }()
 
-        let ringProgress: Double = {
+        let ringRemaining: Double = {
             switch snapshot.status {
-            case .finished: return 1.0
-            case .idle: return 0.0
-            default: return min(max(snapshot.progress, 0), 1)
+            case .running:
+                guard let endDate = snapshot.endDate, snapshot.totalDurationSeconds > 0 else { return 0 }
+                return min(max(endDate.timeIntervalSince(now) / Double(snapshot.totalDurationSeconds), 0), 1)
+            case .paused:
+                return min(max(1.0 - snapshot.progress, 0), 1)
+            case .finished:
+                return 1.0
+            case .idle:
+                return 1.0
             }
         }()
 
         return VStack(spacing: 0) {
-            // Top bar
+            // Slim top bar
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("REST TIMER")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.1)
+                        .font(.caption2.weight(.semibold))
+                        .tracking(0.8)
                         .foregroundStyle(IronlineTheme.textTertiary)
-                    Text(snapshot.exerciseName ?? session.name)
-                        .font(IronlineTheme.sectionTitle)
+                    Text(snapshot.exerciseName ?? targetExercise?.exerciseNameSnapshot ?? session.name)
+                        .font(.headline)
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .lineLimit(1)
                 }
@@ -317,55 +422,53 @@ public struct RestTimerOverlay: View {
                     dismiss()
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(IronlineTheme.textSecondary)
                         .frame(width: 44, height: 44)
-                        .background(IronlineTheme.surfaceElevated, in: Circle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Minimize rest timer")
+                .accessibilityLabel("Close rest timer")
             }
             .padding(.horizontal, IronlineTheme.spacingL)
-            .padding(.top, IronlineTheme.spacingXL)
+            .padding(.top, IronlineTheme.spacingL)
 
             Spacer(minLength: IronlineTheme.spacingL)
 
             // Large countdown ring
             ZStack {
                 RingProgressView(
-                    progress: ringProgress,
-                    lineWidth: 16,
-                    tint: accentColor,
-                    trackColor: IronlineTheme.surfaceElevated
+                    progress: ringRemaining,
+                    lineWidth: 10,
+                    tint: ringColor,
+                    trackColor: IronlineTheme.hairline
                 )
-                .frame(width: 268, height: 268)
+                .frame(width: 248, height: 248)
 
                 VStack(spacing: IronlineTheme.spacingS) {
-                    Text(statusBadge.text)
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundStyle(statusBadge.color)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(statusBadge.color.opacity(0.14), in: Capsule())
+                    Text(statusText)
+                        .font(.caption2.weight(.semibold))
+                        .tracking(1.0)
+                        .foregroundStyle(isPaused || isFinished ? IronlineTheme.warning : (isIdle ? IronlineTheme.textTertiary : IronlineTheme.accent))
 
-                    Text(snapshot.status == .finished ? "0:00" : UnitConverter.formatCountdown(snapshot.remainingSeconds))
-                        .font(IronlineTheme.heroNumber(64))
-                        .foregroundStyle(snapshot.status == .finished ? IronlineTheme.success : IronlineTheme.textPrimary)
-                        .contentTransition(.numericText())
+                    Text(
+                        isIdle
+                            ? UnitConverter.formatCountdown(idleSelectedSeconds)
+                            : (isFinished ? "0:00" : UnitConverter.formatCountdown(snapshot.remainingSeconds))
+                    )
+                    .font(IronlineTheme.heroNumber(60))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .contentTransition(.numericText())
 
                     if snapshot.status == .running, let endDate = snapshot.endDate {
-                        Label {
-                            Text("Ends \(endDate.formatted(date: .omitted, time: .shortened))")
-                                .monospacedDigit()
-                        } icon: {
-                            Image(systemName: "bell.fill")
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                    } else {
+                        Text("Ends \(endDate.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    } else if !isIdle {
                         Text("Target \(UnitConverter.formatCountdown(snapshot.totalDurationSeconds))")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
                             .foregroundStyle(IronlineTheme.textSecondary)
                     }
                 }
@@ -373,95 +476,91 @@ public struct RestTimerOverlay: View {
 
             Spacer(minLength: IronlineTheme.spacingXL)
 
-            // Adjustment pill buttons (huge thumb targets)
-            VStack(spacing: IronlineTheme.spacingM) {
-                Text("ADJUST TIME")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.9)
-                    .foregroundStyle(IronlineTheme.textTertiary)
-
+            // Quick presets when idle, or ±30/±15 adjustments when active
+            if isIdle {
                 HStack(spacing: IronlineTheme.spacingS) {
-                    adjustPill(label: "-30s", delta: -30, now: now)
-                    adjustPill(label: "-15s", delta: -15, now: now)
+                    ForEach(presets, id: \.self) { seconds in
+                        let isSelected = idleSelectedSeconds == seconds
+                        Button {
+                            HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                            idleSelectedSeconds = seconds
+                        } label: {
+                            Text(seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60)m" : UnitConverter.formatCountdown(seconds))
+                                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(
+                                    isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated,
+                                    in: Capsule(style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, IronlineTheme.spacingL)
+            } else {
+                HStack(spacing: IronlineTheme.spacingS) {
+                    adjustPill(label: "−30s", delta: -30, now: now)
+                    adjustPill(label: "−15s", delta: -15, now: now)
                     adjustPill(label: "+15s", delta: 15, now: now)
                     adjustPill(label: "+30s", delta: 30, now: now)
                 }
+                .padding(.horizontal, IronlineTheme.spacingL)
             }
-            .padding(.horizontal, IronlineTheme.spacingL)
 
             Spacer(minLength: IronlineTheme.spacingL)
 
             // Primary controls
             VStack(spacing: IronlineTheme.spacingM) {
-                HStack(spacing: IronlineTheme.spacingM) {
-                    Button {
-                        restart(now: now)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 16, weight: .bold))
-                            Text("Restart")
-                                .font(.system(size: 16, weight: .semibold))
-                        }
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(IronlineTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                                .stroke(IronlineTheme.border, lineWidth: 1)
+                if isIdle {
+                    PrimaryActionButton("Start Rest", icon: "play.fill") {
+                        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                        RestTimerEngine.start(
+                            session: session,
+                            durationSeconds: max(15, idleSelectedSeconds),
+                            exercise: targetExercise,
+                            now: now
                         )
+                        WorkoutSessionService.saveContext(modelContext)
+                        RestTimerSync.sync(session: session, preferences: preferences, now: now)
                     }
-                    .buttonStyle(.plain)
+                } else {
+                    HStack(spacing: IronlineTheme.spacingM) {
+                        SecondaryActionButton("Restart", icon: "arrow.counterclockwise") {
+                            restart(now: now)
+                        }
 
-                    if snapshot.status != .finished {
-                        Button {
-                            togglePauseResume(status: snapshot.status, now: now)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: snapshot.status == .running ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 16, weight: .bold))
-                                Text(snapshot.status == .running ? "Pause" : (snapshot.status == .paused ? "Resume" : "Start"))
-                                    .font(.system(size: 16, weight: .bold))
+                        if !isFinished {
+                            if snapshot.status == .running {
+                                SecondaryActionButton("Pause", icon: "pause.fill") {
+                                    togglePauseResume(status: snapshot.status, now: now)
+                                }
+                            } else {
+                                PrimaryActionButton("Resume", icon: "play.fill") {
+                                    togglePauseResume(status: snapshot.status, now: now)
+                                }
                             }
-                            .foregroundStyle(snapshot.status == .running ? IronlineTheme.textPrimary : IronlineTheme.accentInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 54)
-                            .background(
-                                snapshot.status == .running ? IronlineTheme.surfaceElevated : IronlineTheme.accentFill,
-                                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                                    .stroke(snapshot.status == .running ? IronlineTheme.borderStrong : Color.clear, lineWidth: 1)
-                            )
+                        }
+                    }
+
+                    if isFinished {
+                        PrimaryActionButton("Back to Workout", icon: "checkmark") {
+                            skipAndDismiss(now: now)
+                        }
+                    } else {
+                        Button {
+                            skipAndDismiss(now: now)
+                        } label: {
+                            Text("Skip Rest")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-
-                Button {
-                    skipAndDismiss(now: now)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: snapshot.status == .finished ? "checkmark.circle.fill" : "forward.end.fill")
-                            .font(.system(size: 16, weight: .bold))
-                        Text(snapshot.status == .finished ? "Back to Workout" : "Skip Rest")
-                            .font(.system(size: 17, weight: .bold))
-                    }
-                    .foregroundStyle(snapshot.status == .finished ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 54)
-                    .background(
-                        snapshot.status == .finished ? IronlineTheme.accentFill : IronlineTheme.surface,
-                        in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                            .stroke(snapshot.status == .finished ? Color.clear : IronlineTheme.borderStrong, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, IronlineTheme.spacingL)
             .padding(.bottom, IronlineTheme.spacingXL)
@@ -476,17 +575,13 @@ public struct RestTimerOverlay: View {
             RestTimerSync.sync(session: session, preferences: preferences, now: now)
         } label: {
             Text(label)
-                .font(.system(size: 16, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(delta > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary)
                 .frame(maxWidth: .infinity)
-                .frame(height: 52)
+                .frame(height: 48)
                 .background(
                     delta > 0 ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated,
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(delta > 0 ? IronlineTheme.accent.opacity(0.35) : IronlineTheme.border, lineWidth: 1)
+                    in: Capsule(style: .continuous)
                 )
         }
         .buttonStyle(.plain)
@@ -502,7 +597,7 @@ public struct RestTimerOverlay: View {
             RestTimerEngine.resume(session: session, now: now)
         case .idle, .finished:
             let duration = max(15, session.timerDurationSeconds > 0 ? session.timerDurationSeconds : preferences.defaultRestSeconds)
-            RestTimerEngine.start(session: session, durationSeconds: duration, exercise: nil, now: now)
+            RestTimerEngine.start(session: session, durationSeconds: duration, exercise: targetExercise, now: now)
         }
         WorkoutSessionService.saveContext(modelContext)
         RestTimerSync.sync(session: session, preferences: preferences, now: now)

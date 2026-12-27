@@ -10,12 +10,7 @@ public struct RoutineDayEditorView: View {
 
     @State private var showingExercisePicker = false
     @State private var editingExercise: RoutineExercise?
-    @State private var exercisePendingDelete: RoutineExercise?
     @State private var isReordering = false
-    @State private var targetDurationEnabled = false
-    @State private var targetDurationMinutes = 60
-
-    private let durationPresets = [30, 45, 60, 75, 90]
 
     public init(
         day: WorkoutDay,
@@ -45,195 +40,44 @@ public struct RoutineDayEditorView: View {
         sortedExercises.reduce(0) { $0 + $1.targetSets }
     }
 
-    private var estimatedDurationSeconds: Int {
-        sortedExercises.reduce(0) { total, item in
-            let workSeconds = item.targetSets * 40
-            let restTotal = item.targetSets * item.restSeconds
-            return total + workSeconds + restTotal
-        }
-    }
-
     public var body: some View {
         ZStack {
             IronlineTheme.background.ignoresSafeArea()
 
             List {
-                if let onStartWorkout {
-                    Section {
-                        PrimaryActionButton(
-                            title: "Start \(day.name.isEmpty ? "Workout" : day.name)",
-                            icon: "play.fill"
-                        ) {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            onStartWorkout(day)
-                        }
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
-                }
-
-                // MARK: Day Details
+                // Compact editable header so exercises sit front and center
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Day Name")
-                            .font(IronlineTheme.captionLabel)
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                        TextField("e.g., Push A", text: $day.name)
-                            .font(IronlineTheme.cardTitle)
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .onChange(of: day.name) { _, _ in
-                                touchAndSave()
-                            }
-                    }
-                    .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Notes")
-                            .font(IronlineTheme.captionLabel)
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                        TextField("Optional focus cues or warm-up notes", text: $day.notes, axis: .vertical)
-                            .lineLimit(2...4)
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .onChange(of: day.notes) { _, _ in
-                                touchAndSave()
-                            }
-                    }
-                    .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(isOn: $targetDurationEnabled) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Target Duration")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                                Text("Informational pacing goal")
-                                    .font(.caption)
-                                    .foregroundStyle(IronlineTheme.textTertiary)
-                            }
-                        }
-                        .tint(IronlineTheme.accent)
-                        .onChange(of: targetDurationEnabled) { _, enabled in
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            if enabled {
-                                let initial = day.targetDurationMinutes ?? targetDurationMinutes
-                                targetDurationMinutes = max(15, min(180, initial))
-                                day.targetDurationMinutes = targetDurationMinutes
-                            } else {
-                                day.targetDurationMinutes = nil
-                            }
+                    TextField("Routine name", text: $day.name)
+                        .font(.headline)
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .onChange(of: day.name) { _, _ in
                             touchAndSave()
                         }
 
-                        if targetDurationEnabled {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(durationPresets, id: \.self) { minutes in
-                                        let isSelected = targetDurationMinutes == minutes
-                                        Button {
-                                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                            targetDurationMinutes = minutes
-                                            day.targetDurationMinutes = minutes
-                                            touchAndSave()
-                                        } label: {
-                                            Text("\(minutes) min")
-                                                .font(IronlineTheme.captionLabel)
-                                                .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                                                .padding(.horizontal, 12)
-                                                .frame(minHeight: 34)
-                                                .background(
-                                                    Capsule()
-                                                        .fill(isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            Stepper(
-                                "\(targetDurationMinutes) min",
-                                value: $targetDurationMinutes,
-                                in: 15...180,
-                                step: 5
-                            )
-                            .font(IronlineTheme.tabularBody(.medium))
-                            .onChange(of: targetDurationMinutes) { _, newValue in
-                                if targetDurationEnabled {
-                                    day.targetDurationMinutes = newValue
-                                    touchAndSave()
-                                }
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Scheduled Days")
-                                .font(IronlineTheme.captionLabel)
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                            Spacer()
-                            if !day.scheduledWeekdays.isEmpty {
-                                Text(day.scheduledWeekdays.map(\.shortName).joined(separator: ", "))
-                                    .font(.caption)
-                                    .foregroundStyle(IronlineTheme.accent)
-                            } else {
-                                Text("Flexible")
-                                    .font(.caption)
-                                    .foregroundStyle(IronlineTheme.textTertiary)
-                            }
-                        }
-
-                        HStack(spacing: 6) {
-                            ForEach(Weekday.mondayFirst) { weekday in
-                                let isSelected = day.scheduledWeekdays.contains(weekday)
-                                Button {
-                                    toggleWeekday(weekday)
-                                } label: {
-                                    Text(weekday.shortName)
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                                        .frame(maxWidth: .infinity, minHeight: IronlineTheme.minTouchTarget - 4)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .stroke(isSelected ? Color.clear : IronlineTheme.border, lineWidth: 1)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(weekday.fullName)
-                                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                } header: {
-                    Text("Day Details")
+                    TextField("Optional note", text: $day.notes)
+                        .font(.subheadline)
                         .foregroundStyle(IronlineTheme.textSecondary)
+                        .onChange(of: day.notes) { _, _ in
+                            touchAndSave()
+                        }
                 }
                 .listRowBackground(IronlineTheme.surface)
-                .listRowSeparatorTint(IronlineTheme.border.opacity(0.6))
+                .listRowSeparatorTint(IronlineTheme.hairline)
 
-                // MARK: Exercises
+                // MARK: Exercises (Front and Center)
                 Section {
                     if sortedExercises.isEmpty {
-                        VStack(spacing: IronlineTheme.spacingM) {
-                            EmptyStateView(
-                                icon: "figure.strengthtraining.traditional",
-                                title: "No exercises yet",
-                                message: "Add exercises from the library to prescribe sets, reps, target weight, and rest time.",
-                                actionTitle: "Add Exercises",
-                                action: {
-                                    HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                    showingExercisePicker = true
-                                }
-                            )
-                        }
-                        .padding(.vertical, IronlineTheme.spacingS)
+                        EmptyStateView(
+                            icon: "figure.strengthtraining.traditional",
+                            title: "No exercises yet",
+                            message: "Add exercises to set targets for sets, reps, weight, and rest.",
+                            actionTitle: "Add Exercise",
+                            actionIcon: "plus",
+                            action: {
+                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                showingExercisePicker = true
+                            }
+                        )
                         .listRowBackground(IronlineTheme.surface)
                     } else {
                         ForEach(sortedExercises) { routineExercise in
@@ -246,33 +90,26 @@ public struct RoutineDayEditorView: View {
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
-                                        exercisePendingDelete = routineExercise
+                                        removeExercise(routineExercise)
                                     } label: {
                                         Label("Delete", systemImage: "trash")
                                     }
-
-                                    Button {
-                                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                        editingExercise = routineExercise
-                                    } label: {
-                                        Label("Configure", systemImage: "slider.horizontal.3")
-                                    }
-                                    .tint(IronlineTheme.info)
                                 }
                                 .contextMenu {
                                     Button {
                                         editingExercise = routineExercise
                                     } label: {
-                                        Label("Edit Target & Rest", systemImage: "slider.horizontal.3")
+                                        Label("Configure", systemImage: "slider.horizontal.3")
                                     }
+
                                     Button(role: .destructive) {
-                                        exercisePendingDelete = routineExercise
+                                        removeExercise(routineExercise)
                                     } label: {
-                                        Label("Remove Exercise", systemImage: "trash")
+                                        Label("Remove", systemImage: "trash")
                                     }
                                 }
                                 .listRowBackground(IronlineTheme.surface)
-                                .listRowSeparatorTint(IronlineTheme.border.opacity(0.6))
+                                .listRowSeparatorTint(IronlineTheme.hairline)
                         }
                         .onMove(perform: moveExercises)
                         .onDelete(perform: deleteExercises)
@@ -281,15 +118,15 @@ public struct RoutineDayEditorView: View {
                             HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                             showingExercisePicker = true
                         } label: {
-                            HStack(spacing: 8) {
+                            HStack(spacing: IronlineTheme.spacingS) {
                                 Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 18, weight: .semibold))
-                                Text("Add Exercises")
+                                    .font(.system(size: 17, weight: .semibold))
+                                Text("Add Exercise")
                                     .font(.subheadline.weight(.semibold))
                                 Spacer()
                             }
                             .foregroundStyle(IronlineTheme.accent)
-                            .frame(minHeight: IronlineTheme.minTouchTarget - 6)
+                            .frame(minHeight: 34)
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(IronlineTheme.surface)
@@ -297,19 +134,15 @@ public struct RoutineDayEditorView: View {
                 } header: {
                     HStack {
                         Text("Exercises (\(sortedExercises.count))")
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(IronlineTheme.textSecondary)
                         Spacer()
                         if !sortedExercises.isEmpty {
-                            Text("\(totalTargetSets) sets • ~\(UnitConverter.formatDuration(estimatedDurationSeconds))")
+                            Text("\(totalTargetSets) \(totalTargetSets == 1 ? "set" : "sets")")
                                 .font(.caption)
                                 .foregroundStyle(IronlineTheme.textTertiary)
+                                .textCase(nil)
                         }
-                    }
-                    .textCase(nil)
-                } footer: {
-                    if !sortedExercises.isEmpty {
-                        Text("Tap any exercise to configure sets, rep range, target weight, rest duration, and notes. Use Reorder to drag-and-drop.")
-                            .foregroundStyle(IronlineTheme.textTertiary)
                     }
                 }
             }
@@ -319,13 +152,13 @@ public struct RoutineDayEditorView: View {
             #endif
             .scrollContentBackground(.hidden)
         }
-        .navigationTitle(day.name.isEmpty ? "Edit Day" : day.name)
+        .navigationTitle(day.name.isEmpty ? "Routine" : day.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if !sortedExercises.isEmpty {
-                ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !sortedExercises.isEmpty {
                     Button(isReordering ? "Done" : "Reorder") {
                         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                         withAnimation {
@@ -334,15 +167,18 @@ public struct RoutineDayEditorView: View {
                     }
                     .tint(IronlineTheme.accent)
                 }
-            }
-        }
-        .onAppear {
-            if let existing = day.targetDurationMinutes {
-                targetDurationEnabled = true
-                targetDurationMinutes = existing
-            } else {
-                targetDurationEnabled = false
-                targetDurationMinutes = preferences?.defaultTargetDurationMinutes ?? 60
+
+                if let onStartWorkout, !isReordering {
+                    Button {
+                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                        onStartWorkout(day)
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    .tint(IronlineTheme.accent)
+                    .accessibilityLabel("Start \(day.name)")
+                }
             }
         }
         .onDisappear {
@@ -380,95 +216,61 @@ public struct RoutineDayEditorView: View {
             }
             .presentationDetents([.large])
         }
-        .confirmationDialog(
-            "Remove Exercise?",
-            isPresented: Binding(
-                get: { exercisePendingDelete != nil },
-                set: { if !$0 { exercisePendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: exercisePendingDelete
-        ) { exercise in
-            Button("Remove \"\(exercise.exerciseNameSnapshot)\"", role: .destructive) {
-                removeExercise(exercise)
-            }
-            Button("Cancel", role: .cancel) {
-                exercisePendingDelete = nil
-            }
-        } message: { _ in
-            Text("This only updates the routine template. Past workout logs are preserved.")
-        }
     }
+
+    // MARK: - Row
 
     private func routineExerciseRow(_ item: RoutineExercise) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(IronlineTheme.surfaceElevated)
-                        .frame(width: 34, height: 34)
-                    Text("\(item.sortOrder + 1)")
-                        .font(IronlineTheme.tabularBody(.bold))
-                        .foregroundStyle(IronlineTheme.accent)
-                }
+        let trimmedNote = item.notes.trimmingCharacters(in: .whitespacesAndNewlines)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.exerciseNameSnapshot)
-                        .font(IronlineTheme.cardTitle)
-                        .foregroundStyle(IronlineTheme.textPrimary)
+        return HStack(spacing: IronlineTheme.spacingM) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.exerciseNameSnapshot)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .lineLimit(1)
 
-                    Text("\(item.muscleGroup.rawValue) • \(item.equipment.rawValue)")
+                Text(summaryLine(for: item))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .lineLimit(1)
+
+                if !trimmedNote.isEmpty {
+                    Text(trimmedNote)
                         .font(.caption)
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                }
-
-                Spacer()
-
-                if !isReordering {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(IronlineTheme.textTertiary)
-                        .padding(.top, 4)
+                        .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 8) {
-                ChipTag(text: "\(item.targetSets) × \(item.repRangeLabel)")
-
-                if let targetKg = item.targetWeightKg, targetKg > 0 {
-                    ChipTag(
-                        text: UnitConverter.formatWeight(targetKg, unit: unit, includeUnit: true),
-                        isSelected: true
-                    )
-                }
-
-                ChipTag(
-                    text: UnitConverter.formatDuration(item.restSeconds),
-                    icon: "timer"
-                )
-            }
-
-            if !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(item.notes)
-                    .font(.caption)
+            if !isReordering {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(IronlineTheme.textTertiary)
-                    .lineLimit(2)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 3)
     }
 
-    private func toggleWeekday(_ weekday: Weekday) {
-        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-        var current = Set(day.scheduledWeekdays)
-        if current.contains(weekday) {
-            current.remove(weekday)
-        } else {
-            current.insert(weekday)
+    private func summaryLine(for item: RoutineExercise) -> String {
+        let reps = item.targetRepsMin == item.targetRepsMax
+            ? "\(item.targetRepsMin)"
+            : "\(item.targetRepsMin)–\(item.targetRepsMax)"
+        var parts = ["\(item.targetSets) × \(reps)"]
+
+        if let targetKg = item.targetWeightKg, targetKg > 0 {
+            parts.append(UnitConverter.formatWeight(targetKg, unit: unit, includeUnit: true))
         }
-        day.scheduledWeekdays = Array(current)
-        touchAndSave()
+
+        if item.restSeconds > 0 {
+            parts.append(formatRestCompact(item.restSeconds))
+        }
+
+        return parts.joined(separator: " · ")
     }
+
+    // MARK: - Actions
 
     private func addExercises(_ selected: [Exercise]) {
         guard !selected.isEmpty else { return }
@@ -521,7 +323,6 @@ public struct RoutineDayEditorView: View {
         HapticsManager.shared.destructive(enabled: hapticsEnabled)
         day.routineExercises.removeAll { $0.id == item.id }
         modelContext.delete(item)
-        exercisePendingDelete = nil
         reindexAndSave()
     }
 
@@ -536,6 +337,19 @@ public struct RoutineDayEditorView: View {
         day.updatedAt = Date()
         day.split?.updatedAt = Date()
         WorkoutSessionService.saveContext(modelContext)
+    }
+}
+
+private func formatRestCompact(_ seconds: Int) -> String {
+    let clamped = max(0, seconds)
+    let mins = clamped / 60
+    let secs = clamped % 60
+    if mins > 0 && secs > 0 {
+        return "\(mins)m \(secs)s"
+    } else if mins > 0 {
+        return "\(mins)m"
+    } else {
+        return "\(secs)s"
     }
 }
 
@@ -559,7 +373,7 @@ private struct RoutineExerciseConfigSheet: View {
     @State private var showDeleteConfirm = false
 
     private let setPresets = [2, 3, 4, 5]
-    private let repPresets: [(Int, Int)] = [(5, 5), (6, 8), (8, 12), (10, 15), (12, 15), (15, 20)]
+    private let repPresets: [(Int, Int)] = [(5, 5), (5, 8), (8, 12), (10, 15), (12, 15), (15, 20)]
     private let restPresets = [30, 60, 90, 120, 150, 180]
 
     init(
@@ -613,29 +427,19 @@ private struct RoutineExerciseConfigSheet: View {
 
             Form {
                 Section {
-                    HStack(spacing: 10) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(IronlineTheme.accentSoft)
-                                .frame(width: 42, height: 42)
-                            Image(systemName: routineExercise.muscleGroup.iconName)
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.accent)
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(routineExercise.exerciseNameSnapshot)
-                                .font(IronlineTheme.cardTitle)
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("\(routineExercise.muscleGroup.rawValue) • \(routineExercise.equipment.rawValue)")
-                                .font(.caption)
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(routineExercise.exerciseNameSnapshot)
+                            .font(.headline)
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                        Text("\(routineExercise.muscleGroup.rawValue) · \(routineExercise.equipment.rawValue)")
+                            .font(.caption)
+                            .foregroundStyle(IronlineTheme.textSecondary)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
                 }
                 .listRowBackground(IronlineTheme.surface)
 
-                // Target Sets
+                // Sets
                 Section {
                     HStack(spacing: 8) {
                         ForEach(setPresets, id: \.self) { count in
@@ -647,9 +451,9 @@ private struct RoutineExerciseConfigSheet: View {
                                 Text("\(count)")
                                     .font(IronlineTheme.tabularBody(.bold))
                                     .foregroundStyle(selected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
-                                    .frame(maxWidth: .infinity, minHeight: 38)
+                                    .frame(maxWidth: .infinity, minHeight: 36)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .fill(selected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
                                     )
                             }
@@ -663,6 +467,7 @@ private struct RoutineExerciseConfigSheet: View {
                     Text("Sets")
                 }
                 .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
 
                 // Rep Range
                 Section {
@@ -670,7 +475,7 @@ private struct RoutineExerciseConfigSheet: View {
                         HStack(spacing: 8) {
                             ForEach(repPresets, id: \.0) { minRep, maxRep in
                                 let selected = targetRepsMin == minRep && targetRepsMax == maxRep
-                                let label = minRep == maxRep ? "\(minRep)" : "\(minRep)-\(maxRep)"
+                                let label = minRep == maxRep ? "\(minRep)" : "\(minRep)–\(maxRep)"
                                 Button {
                                     HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                     targetRepsMin = minRep
@@ -680,7 +485,7 @@ private struct RoutineExerciseConfigSheet: View {
                                         .font(IronlineTheme.captionLabel)
                                         .foregroundStyle(selected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
                                         .padding(.horizontal, 12)
-                                        .frame(minHeight: 34)
+                                        .frame(minHeight: 32)
                                         .background(
                                             Capsule()
                                                 .fill(selected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
@@ -705,6 +510,7 @@ private struct RoutineExerciseConfigSheet: View {
                     Text("Rep Range")
                 }
                 .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
 
                 // Target Weight
                 Section {
@@ -712,7 +518,7 @@ private struct RoutineExerciseConfigSheet: View {
                         Text("Weight (\(unit.symbol))")
                             .foregroundStyle(IronlineTheme.textSecondary)
                         Spacer()
-                        TextField("Optional", text: $targetWeightText)
+                        TextField("Auto", text: $targetWeightText)
                             .multilineTextAlignment(.trailing)
                             .font(IronlineTheme.tabularBody(.semibold))
                             .foregroundStyle(IronlineTheme.textPrimary)
@@ -728,14 +534,17 @@ private struct RoutineExerciseConfigSheet: View {
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(IronlineTheme.textTertiary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Clear target weight")
                         }
                     }
                 } header: {
                     Text("Target Weight (Optional)")
                 } footer: {
-                    Text("Saved internally in kilograms and shown in your selected unit (\(unit.symbol)). Leave blank to auto-prefill from your last session.")
+                    Text("Leave blank to prefill from your last session.")
                         .foregroundStyle(IronlineTheme.textTertiary)
                 }
                 .listRowBackground(IronlineTheme.surface)
@@ -750,11 +559,11 @@ private struct RoutineExerciseConfigSheet: View {
                                     HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                     restSeconds = seconds
                                 } label: {
-                                    Text(UnitConverter.formatDuration(seconds))
+                                    Text(formatRestCompact(seconds))
                                         .font(IronlineTheme.captionLabel)
                                         .foregroundStyle(selected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
                                         .padding(.horizontal, 12)
-                                        .frame(minHeight: 36)
+                                        .frame(minHeight: 32)
                                         .background(
                                             Capsule()
                                                 .fill(selected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
@@ -767,24 +576,25 @@ private struct RoutineExerciseConfigSheet: View {
                     }
 
                     Stepper(
-                        "Rest: \(UnitConverter.formatDuration(restSeconds))",
+                        "Rest: \(formatRestCompact(restSeconds))",
                         value: $restSeconds,
                         in: 0...600,
                         step: 15
                     )
                     .font(IronlineTheme.tabularBody(.medium))
                 } header: {
-                    Text("Rest Duration")
+                    Text("Rest")
                 }
                 .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
 
-                // Notes
+                // Pinned Notes
                 Section {
-                    TextEditor(text: $notes)
-                        .frame(minHeight: 88)
+                    TextField("Pinned cue or setup note", text: $notes, axis: .vertical)
+                        .lineLimit(2...5)
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
-                    Text("Exercise Notes / Cues")
+                    Text("Notes")
                 }
                 .listRowBackground(IronlineTheme.surface)
 
@@ -802,7 +612,7 @@ private struct RoutineExerciseConfigSheet: View {
                     }
                     .foregroundStyle(IronlineTheme.danger)
                 }
-                .listRowBackground(IronlineTheme.dangerSoft)
+                .listRowBackground(IronlineTheme.surface)
             }
             .scrollContentBackground(.hidden)
         }
@@ -812,10 +622,8 @@ private struct RoutineExerciseConfigSheet: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") {
-                    dismiss()
-                }
-                .foregroundStyle(IronlineTheme.textSecondary)
+                Button("Cancel") { dismiss() }
+                    .foregroundStyle(IronlineTheme.textSecondary)
             }
 
             ToolbarItem(placement: .confirmationAction) {

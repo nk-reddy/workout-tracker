@@ -112,136 +112,94 @@ public struct HistoryCalendarView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
-            calendarCard
+        VStack(alignment: .leading, spacing: 0) {
+            calendarGridSection
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.top, IronlineTheme.spacingXS)
+                .padding(.bottom, IronlineTheme.spacingL)
 
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                SectionHeader(
-                    selectedDateTitle,
-                    subtitle: selectedDaySessions.isEmpty
-                        ? "Rest day"
-                        : "\(selectedDaySessions.count) \(selectedDaySessions.count == 1 ? "workout" : "workouts") logged"
-                )
+            HairlineDivider()
 
-                if selectedDaySessions.isEmpty {
-                    CardContainer(padding: IronlineTheme.spacingL) {
-                        HStack(spacing: IronlineTheme.spacingM) {
-                            ZStack {
-                                Circle()
-                                    .fill(IronlineTheme.surfaceElevated)
-                                    .frame(width: 40, height: 40)
-                                Image(systemName: "bed.double.fill")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(IronlineTheme.textTertiary)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("No workouts logged")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                                Text("Select a highlighted day to inspect a completed session.")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                            }
-                        }
-                    }
-                } else {
-                    ForEach(selectedDaySessions, id: \.id) { session in
-                        NavigationLink {
-                            WorkoutDetailView(session: session)
-                        } label: {
-                            HistoryWorkoutRowCard(session: session, unit: unit)
-                        }
-                        .buttonStyle(IronlinePressStyle(pressedScale: 0.985))
-                    }
-                }
-            }
+            selectedDaySection
         }
     }
 
-    private var calendarCard: some View {
-        CardContainer(padding: IronlineTheme.spacingM + 2, cornerRadius: IronlineTheme.cornerRadiusLarge) {
-            VStack(spacing: IronlineTheme.spacingM) {
-                HStack(spacing: IronlineTheme.spacingS) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(monthTitle)
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                        Text("\(workoutsThisMonthCount) \(workoutsThisMonthCount == 1 ? "workout" : "workouts") this month")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-
-                    Spacer()
-
-                    if !isDisplayingCurrentMonth || !calendar.isDateInToday(selectedDate) {
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            let today = calendar.startOfDay(for: Date())
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                displayedMonth = calendar.dateInterval(of: .month, for: today)?.start ?? today
-                                selectedDate = today
-                            }
-                        } label: {
-                            Text("Today")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(IronlineTheme.accent)
-                                .padding(.horizontal, 10)
-                                .frame(minHeight: 34)
-                                .background(
-                                    Capsule(style: .continuous)
-                                        .fill(IronlineTheme.accentSoft)
-                                )
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Button {
-                        shiftMonth(by: -1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
-                            .background(Circle().fill(IronlineTheme.surfaceElevated))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Previous month")
-
-                    Button {
-                        shiftMonth(by: 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
-                            .background(Circle().fill(IronlineTheme.surfaceElevated))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Next month")
+    private var calendarGridSection: some View {
+        VStack(spacing: IronlineTheme.spacingM) {
+            HStack(spacing: IronlineTheme.spacingXS) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(monthTitle)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                    Text("\(workoutsThisMonthCount) \(workoutsThisMonthCount == 1 ? "workout" : "workouts") this month")
+                        .font(.caption)
+                        .foregroundStyle(IronlineTheme.textSecondary)
                 }
 
-                // Weekday headers
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
-                    ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
-                        Text(symbol.uppercased())
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textTertiary)
-                            .frame(maxWidth: .infinity)
+                Spacer()
+
+                if !isDisplayingCurrentMonth || !calendar.isDateInToday(selectedDate) {
+                    Button {
+                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                        let today = calendar.startOfDay(for: Date())
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            displayedMonth = calendar.dateInterval(of: .month, for: today)?.start ?? today
+                            selectedDate = today
+                        }
+                    } label: {
+                        Text("Today")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(IronlineTheme.accent)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: IronlineTheme.minTouchTarget)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
 
-                // Days grid
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
-                    ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, date in
-                        if let date {
-                            dayCell(for: date)
-                        } else {
-                            Color.clear
-                                .frame(height: 44)
-                        }
+                Button {
+                    shiftMonth(by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Previous month")
+
+                Button {
+                    shiftMonth(by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Next month")
+            }
+
+            // Weekday headers
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                    Text(symbol.uppercased())
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            // Days grid — strictly calm history markers (lime dots on trained dates only)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
+                ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, date in
+                    if let date {
+                        dayCell(for: date)
+                    } else {
+                        Color.clear
+                            .frame(height: 44)
                     }
                 }
             }
@@ -262,14 +220,14 @@ public struct HistoryCalendarView: View {
         } label: {
             VStack(spacing: 3) {
                 Text("\(dayNumber)")
-                    .font(.system(size: 15, weight: isSelected || isToday || hasWorkout ? .bold : .medium, design: .rounded).monospacedDigit())
+                    .font(.system(size: 15, weight: isSelected || isToday || hasWorkout ? .semibold : .regular, design: .rounded).monospacedDigit())
                     .foregroundStyle(
                         isSelected
                             ? IronlineTheme.accentInk
                             : (isToday ? IronlineTheme.accent : (hasWorkout ? IronlineTheme.textPrimary : IronlineTheme.textSecondary))
                     )
 
-                HStack(spacing: 2) {
+                HStack(spacing: 2.5) {
                     if hasWorkout {
                         let dotCount = min(count, 3)
                         ForEach(0..<dotCount, id: \.self) { _ in
@@ -287,14 +245,11 @@ public struct HistoryCalendarView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background {
                 Circle()
-                    .fill(isSelected ? IronlineTheme.accentFill : (hasWorkout ? IronlineTheme.accentSoft : Color.clear))
+                    .fill(isSelected ? IronlineTheme.accentFill : Color.clear)
                     .overlay {
-                        if hasWorkout && !isSelected {
+                        if isToday && !isSelected {
                             Circle()
-                                .strokeBorder(IronlineTheme.accent.opacity(0.65), lineWidth: 1.25)
-                        } else if isToday && !isSelected {
-                            Circle()
-                                .strokeBorder(IronlineTheme.borderStrong, lineWidth: 1.25)
+                                .strokeBorder(IronlineTheme.borderStrong, lineWidth: 1)
                         }
                     }
                     .frame(width: 40, height: 40)
@@ -304,6 +259,55 @@ public struct HistoryCalendarView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel(for: date, count: count))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var selectedDaySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(selectedDateTitle.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                Spacer()
+                Text(
+                    selectedDaySessions.isEmpty
+                        ? "No workouts"
+                        : "\(selectedDaySessions.count) \(selectedDaySessions.count == 1 ? "workout" : "workouts")"
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(IronlineTheme.textTertiary)
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.top, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingS)
+
+            if selectedDaySessions.isEmpty {
+                HStack(spacing: IronlineTheme.spacingM) {
+                    Image(systemName: "moon.zzz")
+                        .font(.body)
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                    Text("No workouts logged on this day.")
+                        .font(.subheadline)
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                }
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.vertical, IronlineTheme.spacingM)
+            } else {
+                ForEach(Array(selectedDaySessions.enumerated()), id: \.element.id) { index, session in
+                    NavigationLink {
+                        WorkoutDetailView(session: session)
+                    } label: {
+                        HistoryWorkoutRow(session: session, unit: unit)
+                            .padding(.horizontal, IronlineTheme.spacingL)
+                    }
+                    .buttonStyle(.plain)
+
+                    if index < selectedDaySessions.count - 1 {
+                        HairlineDivider(leadingInset: IronlineTheme.spacingL)
+                    }
+                }
+            }
+        }
     }
 
     private func shiftMonth(by value: Int) {

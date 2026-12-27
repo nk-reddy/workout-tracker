@@ -3,6 +3,9 @@ import SwiftData
 import Charts
 
 public struct IronlineProgressView: View {
+    public let embedded: Bool
+    private let externalSearchText: Binding<String>?
+
     @Query(
         filter: #Predicate<WorkoutSession> { $0.statusRaw == "completed" },
         sort: \WorkoutSession.startedAt,
@@ -13,7 +16,7 @@ public struct IronlineProgressView: View {
 
     @State private var consistencyMode: ConsistencyMode = .weekly
     @State private var muscleRange: MuscleRange = .thirtyDays
-    @State private var searchText: String = ""
+    @State private var internalSearchText: String = ""
 
     private enum ConsistencyMode: String, CaseIterable, Identifiable {
         case weekly = "Weekly"
@@ -39,7 +42,14 @@ public struct IronlineProgressView: View {
         }
     }
 
-    public init() {}
+    public init(embedded: Bool = false, externalSearchText: Binding<String>? = nil) {
+        self.embedded = embedded
+        self.externalSearchText = externalSearchText
+    }
+
+    private var activeSearchText: String {
+        externalSearchText?.wrappedValue ?? internalSearchText
+    }
 
     private var preferences: AppPreferences {
         preferencesList.first ?? AppPreferences()
@@ -54,7 +64,7 @@ public struct IronlineProgressView: View {
     }
 
     private var filteredExercises: [ExercisePRSummary] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = activeSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return prSummaries }
         return prSummaries.filter {
             $0.exerciseName.localizedCaseInsensitiveContains(query) ||
@@ -63,12 +73,20 @@ public struct IronlineProgressView: View {
         }
     }
 
-    private var topPRs: [ExercisePRSummary] {
+    private var recentPRs: [ExercisePRSummary] {
         Array(
             prSummaries
                 .sorted { $0.heaviestWeightDate > $1.heaviestWeightDate }
-                .prefix(4)
+                .prefix(6)
         )
+    }
+
+    private var totalPRCount: Int {
+        completedSessions.reduce(0) { sessionTotal, session in
+            sessionTotal + session.exercises.reduce(0) { exTotal, exercise in
+                exTotal + exercise.sets.reduce(0) { $0 + $1.achievedPRTypes.count }
+            }
+        }
     }
 
     private var consistencyPoints: [PeriodConsistencyPoint] {
@@ -88,109 +106,128 @@ public struct IronlineProgressView: View {
         AnalyticsEngine.completedThisWeek(from: completedSessions)
     }
 
-    private var streakWeeks: Int {
-        AnalyticsEngine.currentStreakWeeks(
-            from: completedSessions,
-            weeklyGoal: preferences.weeklyWorkoutGoal
-        )
-    }
-
-    private var totalVolumeKg: Double {
-        completedSessions.reduce(0) { $0 + $1.totalVolumeKg }
-    }
-
     public var body: some View {
-        ScrollView {
-                VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
-                    if completedSessions.isEmpty {
-                        emptyState
-                    } else {
-                        consistencyHeroRow
-                        consistencyChartCard
-                        muscleGroupChartCard
-                        if !topPRs.isEmpty {
-                            personalRecordsSection
-                        }
-                        exerciseDirectorySection
+        let scrollContent = ScrollView {
+            VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
+                if completedSessions.isEmpty {
+                    emptyState
+                } else {
+                    summaryStrip
+
+                    consistencyChartSection
+
+                    muscleGroupChartSection
+
+                    if !recentPRs.isEmpty {
+                        personalRecordsSection
                     }
+
+                    exerciseDirectorySection
                 }
-                .padding(.horizontal, IronlineTheme.spacingL)
-                .padding(.top, IronlineTheme.spacingS)
-                .padding(.bottom, 100)
             }
-            .background(IronlineTheme.background.ignoresSafeArea())
-            .navigationTitle("Progress")
-            .searchable(text: $searchText, prompt: "Search exercises")
+            .padding(.top, embedded ? IronlineTheme.spacingXS : IronlineTheme.spacingS)
+            .padding(.bottom, 100)
+        }
+        .background(IronlineTheme.background.ignoresSafeArea())
+
+        if embedded {
+            scrollContent
+        } else {
+            scrollContent
+                .navigationTitle("Progress")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.large)
+                #endif
+                .searchable(text: $internalSearchText, prompt: "Search exercises")
+        }
     }
 
     private var emptyState: some View {
         EmptyStateView(
             icon: "chart.line.uptrend.xyaxis",
             title: "No Progress Data Yet",
-            message: "Complete your first workout to unlock progression charts, personal records, muscle volume, and weekly consistency streaks."
+            message: "Complete your first workout to unlock progression charts, personal records, muscle volume, and weekly consistency."
         )
-        .padding(.top, 60)
+        .padding(.top, 56)
     }
 
-    // MARK: - Consistency Hero
+    // MARK: - Top Summary Strip (Borderless 3-metric row)
 
-    private var consistencyHeroRow: some View {
-        VStack(spacing: IronlineTheme.spacingM) {
+    private var summaryStrip: some View {
+        VStack(spacing: 0) {
             HStack(spacing: IronlineTheme.spacingM) {
-                MetricTile(
-                    label: "This Week",
-                    value: "\(completedThisWeek)/\(preferences.weeklyWorkoutGoal)",
-                    subtitle: "Goal progress",
-                    icon: "checkmark.circle.fill",
-                    tint: completedThisWeek >= preferences.weeklyWorkoutGoal ? IronlineTheme.success : IronlineTheme.accent
-                )
-                MetricTile(
-                    label: "Streak",
-                    value: "\(streakWeeks)",
-                    subtitle: streakWeeks == 1 ? "week" : "weeks",
-                    icon: "flame.fill",
-                    tint: IronlineTheme.warning
-                )
-            }
-
-            HStack(spacing: IronlineTheme.spacingM) {
-                MetricTile(
+                summaryMetric(
                     label: "Workouts",
-                    value: "\(completedSessions.count)",
-                    subtitle: "Completed",
-                    icon: "dumbbell.fill",
-                    tint: IronlineTheme.info
+                    value: "\(completedSessions.count)"
                 )
-                MetricTile(
-                    label: "Lifetime Vol.",
-                    value: UnitConverter.formatVolume(totalVolumeKg, unit: unit, compact: true),
-                    subtitle: "Working sets",
-                    icon: "scalemass.fill",
-                    tint: IronlineTheme.accent
+                summaryDivider
+                summaryMetric(
+                    label: "This Week",
+                    value: "\(completedThisWeek)",
+                    tint: completedThisWeek > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary
+                )
+                summaryDivider
+                summaryMetric(
+                    label: "PRs",
+                    value: "\(totalPRCount)",
+                    tint: totalPRCount > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary
                 )
             }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingM)
+
+            HairlineDivider()
         }
     }
 
-    // MARK: - Consistency Chart
+    private var summaryDivider: some View {
+        Rectangle()
+            .fill(IronlineTheme.hairline)
+            .frame(width: 0.5, height: 32)
+    }
 
-    private var consistencyChartCard: some View {
-        CardContainer {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                HStack {
-                    Text("Consistency")
-                        .font(IronlineTheme.sectionTitle)
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                    Spacer()
-                    Picker("Period", selection: $consistencyMode) {
-                        ForEach(ConsistencyMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
+    private func summaryMetric(
+        label: String,
+        value: String,
+        tint: Color = IronlineTheme.textPrimary
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased())
+                .font(.caption2.weight(.semibold))
+                .tracking(0.5)
+                .foregroundStyle(IronlineTheme.textTertiary)
+                .lineLimit(1)
+            Text(value)
+                .font(IronlineTheme.metricNumber(24))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Weekly / Monthly Consistency Chart
+
+    private var consistencyChartSection: some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            HStack(alignment: .center) {
+                Text("CONSISTENCY")
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                Spacer()
+                Picker("Period", selection: $consistencyMode) {
+                    ForEach(ConsistencyMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 170)
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 164)
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
 
+            VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
                 Chart(consistencyPoints) { point in
                     BarMark(
                         x: .value("Period", point.label),
@@ -199,18 +236,12 @@ public struct IronlineProgressView: View {
                     .foregroundStyle(
                         point.workoutCount > 0 ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated
                     )
-                    .cornerRadius(6)
-
-                    if consistencyMode == .weekly {
-                        RuleMark(y: .value("Goal", preferences.weeklyWorkoutGoal))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                            .foregroundStyle(IronlineTheme.textTertiary)
-                    }
+                    .cornerRadius(4)
                 }
                 .chartYAxis {
                     AxisMarks(position: .leading) { _ in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                            .foregroundStyle(IronlineTheme.border)
+                            .foregroundStyle(IronlineTheme.hairline)
                         AxisValueLabel()
                             .foregroundStyle(IronlineTheme.textSecondary)
                     }
@@ -221,40 +252,51 @@ public struct IronlineProgressView: View {
                             .foregroundStyle(IronlineTheme.textSecondary)
                     }
                 }
-                .frame(height: 190)
-
-                if consistencyMode == .weekly {
-                    Text("Dashed line marks your weekly goal (\(preferences.weeklyWorkoutGoal) workouts).")
-                        .font(.caption)
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                }
+                .frame(height: 170)
+                .accessibilityLabel("\(consistencyMode.rawValue) workout consistency chart")
             }
+            .padding(IronlineTheme.spacingM)
+            .background(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .fill(IronlineTheme.surface)
+            )
+            .padding(.horizontal, IronlineTheme.spacingL)
         }
     }
 
-    // MARK: - Muscle Group Volume Chart
+    // MARK: - Sets by Muscle Chart
 
-    private var muscleGroupChartCard: some View {
-        CardContainer {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                HStack {
-                    Text("Sets by Muscle")
-                        .font(IronlineTheme.sectionTitle)
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                    Spacer()
-                    HStack(spacing: 6) {
-                        ForEach(MuscleRange.allCases) { range in
-                            Button {
-                                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                                muscleRange = range
-                            } label: {
-                                ChipTag(text: range.rawValue, isSelected: muscleRange == range)
-                            }
-                            .buttonStyle(.plain)
+    private var muscleGroupChartSection: some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            HStack(alignment: .center) {
+                Text("SETS BY MUSCLE")
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                Spacer()
+                HStack(spacing: 4) {
+                    ForEach(MuscleRange.allCases) { range in
+                        Button {
+                            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                            muscleRange = range
+                        } label: {
+                            Text(range.rawValue)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(muscleRange == range ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(muscleRange == range ? IronlineTheme.accentFill : Color.clear)
+                                )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
 
+            Group {
                 if muscleVolumes.isEmpty {
                     Text("No completed working sets in this range.")
                         .font(.subheadline)
@@ -268,10 +310,10 @@ public struct IronlineProgressView: View {
                             y: .value("Muscle", item.muscleGroup.shortName)
                         )
                         .foregroundStyle(IronlineTheme.accentFill)
-                        .cornerRadius(5)
+                        .cornerRadius(4)
                         .annotation(position: .trailing) {
                             Text("\(item.totalSets)")
-                                .font(IronlineTheme.captionLabel.monospacedDigit())
+                                .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textSecondary)
                         }
                     }
@@ -282,113 +324,166 @@ public struct IronlineProgressView: View {
                                 .foregroundStyle(IronlineTheme.textPrimary)
                         }
                     }
-                    .frame(height: CGFloat(max(120, min(8, muscleVolumes.count) * 34)))
+                    .frame(height: CGFloat(max(112, min(8, muscleVolumes.count) * 32)))
                 }
             }
+            .padding(IronlineTheme.spacingM)
+            .background(
+                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                    .fill(IronlineTheme.surface)
+            )
+            .padding(.horizontal, IronlineTheme.spacingL)
         }
     }
 
-    // MARK: - Personal Records Showcase
+    // MARK: - Personal Records Hairline List
 
     private var personalRecordsSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            SectionHeader(title: "Personal Records")
+        VStack(alignment: .leading, spacing: 0) {
+            Text("PERSONAL RECORDS")
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.bottom, IronlineTheme.spacingXS)
 
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: IronlineTheme.spacingM),
-                    GridItem(.flexible(), spacing: IronlineTheme.spacingM)
-                ],
-                spacing: IronlineTheme.spacingM
-            ) {
-                ForEach(topPRs) { summary in
+            ForEach(Array(recentPRs.enumerated()), id: \.element.id) { index, summary in
+                NavigationLink {
+                    ExerciseProgressView(exerciseID: summary.exerciseID, exerciseName: summary.exerciseName)
+                } label: {
+                    HStack(spacing: IronlineTheme.spacingM) {
+                        Image(systemName: "trophy.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(IronlineTheme.accent)
+                            .frame(width: 18)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(summary.exerciseName)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.textPrimary)
+                                .lineLimit(1)
+                            Text(summary.muscleGroup.shortName)
+                                .font(.caption)
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                        }
+
+                        Spacer(minLength: IronlineTheme.spacingS)
+
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
+                                .font(IronlineTheme.tabularBody(.semibold))
+                                .foregroundStyle(IronlineTheme.textPrimary)
+                            Text("e1RM \(UnitConverter.formatWeight(summary.bestEstimatedOneRMKg, unit: unit, includeUnit: true))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(IronlineTheme.textTertiary)
+                        }
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(IronlineTheme.textTertiary)
+                    }
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.vertical, IronlineTheme.spacingM)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if index < recentPRs.count - 1 {
+                    HairlineDivider(leadingInset: IronlineTheme.spacingL + 30)
+                }
+            }
+
+            HairlineDivider()
+        }
+    }
+
+    // MARK: - Exercise Progression Hairline List
+
+    private var exerciseDirectorySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("EXERCISE PROGRESSION")
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.bottom, IronlineTheme.spacingXS)
+
+            if embedded && externalSearchText == nil {
+                HStack(spacing: IronlineTheme.spacingS) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline)
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                    TextField("Search exercises", text: $internalSearchText)
+                        .font(.subheadline)
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                    if !internalSearchText.isEmpty {
+                        Button {
+                            internalSearchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(IronlineTheme.textTertiary)
+                                .frame(minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, IronlineTheme.spacingM)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+                        .fill(IronlineTheme.surfaceInput)
+                )
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.vertical, IronlineTheme.spacingS)
+            }
+
+            if filteredExercises.isEmpty {
+                Text("No exercises match \"\(activeSearchText)\".")
+                    .font(.subheadline)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, IronlineTheme.spacingL)
+                    .padding(.horizontal, IronlineTheme.spacingL)
+            } else {
+                ForEach(Array(filteredExercises.enumerated()), id: \.element.id) { index, summary in
                     NavigationLink {
                         ExerciseProgressView(exerciseID: summary.exerciseID, exerciseName: summary.exerciseName)
                     } label: {
-                        CardContainer {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Image(systemName: "trophy.fill")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(IronlineTheme.warning)
-                                    Text(summary.muscleGroup.shortName)
-                                        .font(IronlineTheme.captionLabel)
-                                        .foregroundStyle(IronlineTheme.textSecondary)
-                                    Spacer()
-                                }
+                        HStack(spacing: IronlineTheme.spacingM) {
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(summary.exerciseName)
-                                    .font(IronlineTheme.cardTitle)
+                                    .font(.body.weight(.semibold))
                                     .foregroundStyle(IronlineTheme.textPrimary)
                                     .lineLimit(1)
-                                Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
-                                    .font(IronlineTheme.metricNumber(20))
-                                    .foregroundStyle(IronlineTheme.accent)
-                                Text("Est. 1RM \(UnitConverter.formatWeight(summary.bestEstimatedOneRMKg, unit: unit, includeUnit: true))")
+                                Text("\(summary.muscleGroup.shortName) · \(summary.equipment.rawValue) · \(summary.totalCompletedSets) sets")
                                     .font(.caption)
                                     .foregroundStyle(IronlineTheme.textSecondary)
-                                    .monospacedDigit()
+                                    .lineLimit(1)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Spacer(minLength: IronlineTheme.spacingS)
+
+                            Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
+                                .font(IronlineTheme.tabularBody(.semibold))
+                                .foregroundStyle(IronlineTheme.textPrimary)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.textTertiary)
                         }
+                        .padding(.horizontal, IronlineTheme.spacingL)
+                        .padding(.vertical, IronlineTheme.spacingM)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                }
-            }
-        }
-    }
 
-    // MARK: - Exercise Progression Directory
-
-    private var exerciseDirectorySection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            SectionHeader(title: "Exercise Progression")
-
-            if filteredExercises.isEmpty {
-                CardContainer {
-                    Text("No exercises match \"\(searchText)\".")
-                        .font(.subheadline)
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, IronlineTheme.spacingM)
-                }
-            } else {
-                VStack(spacing: IronlineTheme.spacingS) {
-                    ForEach(filteredExercises) { summary in
-                        NavigationLink {
-                            ExerciseProgressView(exerciseID: summary.exerciseID, exerciseName: summary.exerciseName)
-                        } label: {
-                            CardContainer {
-                                HStack(spacing: IronlineTheme.spacingM) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(summary.exerciseName)
-                                            .font(IronlineTheme.cardTitle)
-                                            .foregroundStyle(IronlineTheme.textPrimary)
-                                        HStack(spacing: 8) {
-                                            Text(summary.muscleGroup.rawValue)
-                                            Text("•")
-                                            Text(summary.equipment.rawValue)
-                                            Text("•")
-                                            Text("\(summary.totalCompletedSets) sets")
-                                        }
-                                        .font(.caption)
-                                        .foregroundStyle(IronlineTheme.textSecondary)
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
-                                            .font(IronlineTheme.tabularBody(.bold))
-                                            .foregroundStyle(IronlineTheme.textPrimary)
-                                        Text("Best weight")
-                                            .font(.caption2)
-                                            .foregroundStyle(IronlineTheme.textTertiary)
-                                    }
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(IronlineTheme.textTertiary)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
+                    if index < filteredExercises.count - 1 {
+                        HairlineDivider(leadingInset: IronlineTheme.spacingL)
                     }
                 }
             }

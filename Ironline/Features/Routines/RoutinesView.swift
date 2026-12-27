@@ -7,11 +7,12 @@ public struct RoutinesView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \WorkoutSplit.sortOrder) private var splits: [WorkoutSplit]
     @Query(filter: #Predicate<Exercise> { !$0.isArchived }) private var activeExercises: [Exercise]
+    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var allSessions: [WorkoutSession]
     @Query private var preferencesList: [AppPreferences]
 
     @State private var showingCreateSplitSheet = false
-    @State private var editingSplit: WorkoutSplit?
     @State private var splitPendingDelete: WorkoutSplit?
+    @State private var selectedDayForEditor: WorkoutDay?
 
     public init(onStartWorkout: @escaping (WorkoutDay) -> Void = { _ in }) {
         self.onStartWorkout = onStartWorkout
@@ -21,405 +22,361 @@ public struct RoutinesView: View {
         preferencesList.first?.hapticsEnabled ?? true
     }
 
+    private var completedSessions: [WorkoutSession] {
+        allSessions.filter { $0.status == .completed }
+    }
+
+    private var nextUpDayID: UUID? {
+        WorkoutSessionService.nextRotationWorkoutDay(
+            from: splits,
+            history: completedSessions
+        )?.id
+    }
+
     private var activeSplits: [WorkoutSplit] {
         splits.filter(\.isActive)
     }
 
-    private var inactiveSplits: [WorkoutSplit] {
+    private var otherSplits: [WorkoutSplit] {
         splits.filter { !$0.isActive }
-    }
-
-    private var customExerciseCount: Int {
-        activeExercises.filter(\.isCustom).count
     }
 
     public var body: some View {
         ZStack {
-                IronlineTheme.background.ignoresSafeArea()
+            IronlineTheme.background.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
-                        exerciseLibraryEntry
-
-                        if splits.isEmpty {
-                            EmptyStateView(
-                                icon: "list.bullet.rectangle.portrait",
-                                title: "No workout splits yet",
-                                message: "Create a split like Push / Pull / Legs or Upper / Lower to organize your weekly training.",
-                                actionTitle: "Create Split",
-                                action: {
-                                    HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                    showingCreateSplitSheet = true
-                                }
-                            )
-                            .padding(.top, IronlineTheme.spacingL)
-                        } else {
-                            if !activeSplits.isEmpty {
-                                VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                                    SectionHeader(
-                                        title: "Active Splits",
-                                        subtitle: "\(activeSplits.count) active"
-                                    )
-
-                                    ForEach(activeSplits) { split in
-                                        splitCard(split)
-                                    }
-                                }
-                            }
-
-                            if !inactiveSplits.isEmpty {
-                                VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                                    SectionHeader(
-                                        title: "Saved Splits",
-                                        subtitle: "\(inactiveSplits.count) inactive"
-                                    )
-
-                                    ForEach(inactiveSplits) { split in
-                                        splitCard(split)
-                                    }
-                                }
-                            }
-
-                            SecondaryActionButton(title: "Create New Split", icon: "plus") {
+            List {
+                if splits.isEmpty {
+                    Section {
+                        EmptyStateView(
+                            icon: "list.bullet.rectangle.portrait",
+                            title: "No splits yet",
+                            message: "Create a rotation like Push / Pull / Legs or Upper / Lower to start training.",
+                            actionTitle: "Create Split",
+                            actionIcon: "plus",
+                            action: {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                                 showingCreateSplitSheet = true
                             }
-                        }
+                        )
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
-                    .padding(.horizontal, IronlineTheme.spacingL)
-                    .padding(.vertical, IronlineTheme.spacingM)
-                    .padding(.bottom, 88)
-                }
-            }
-            .navigationTitle("Routines")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                        showingCreateSplitSheet = true
-                    } label: {
-                        Label("New Split", systemImage: "plus")
-                    }
-                    .tint(IronlineTheme.accent)
-                    .accessibilityLabel("Create new workout split")
-                }
-            }
-            .sheet(isPresented: $showingCreateSplitSheet) {
-                NavigationStack {
-                    SplitFormSheet(
-                        title: "New Split",
-                        hapticsEnabled: hapticsEnabled
-                    ) { name, description, isActive in
-                        createSplit(name: name, description: description, isActive: isActive)
-                    }
-                }
-                .presentationDetents([.medium, .large])
-            }
-            .sheet(item: $editingSplit) { split in
-                NavigationStack {
-                    SplitFormSheet(
-                        title: "Rename Split",
-                        initialName: split.name,
-                        initialDescription: split.splitDescription,
-                        initialIsActive: split.isActive,
-                        hapticsEnabled: hapticsEnabled
-                    ) { name, description, isActive in
-                        split.name = name
-                        split.splitDescription = description
-                        split.isActive = isActive
-                        split.updatedAt = Date()
-                        WorkoutSessionService.saveContext(modelContext)
-                    }
-                }
-                .presentationDetents([.medium, .large])
-            }
-            .confirmationDialog(
-                "Delete Split?",
-                isPresented: Binding(
-                    get: { splitPendingDelete != nil },
-                    set: { if !$0 { splitPendingDelete = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: splitPendingDelete
-            ) { split in
-                Button("Delete \"\(split.name)\"", role: .destructive) {
-                    deleteSplit(split)
-                }
-                Button("Cancel", role: .cancel) {
-                    splitPendingDelete = nil
-                }
-            } message: { _ in
-                Text("Deleting this split removes its day templates. Past completed workouts stay intact.")
-            }
-    }
-
-    private var exerciseLibraryEntry: some View {
-        NavigationLink {
-            ExerciseLibraryView(mode: .browse, hapticsEnabled: hapticsEnabled)
-        } label: {
-            CardContainer {
-                HStack(spacing: IronlineTheme.spacingM) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                            .fill(IronlineTheme.accentSoft)
-                            .frame(width: 48, height: 48)
-                        Image(systemName: "books.vertical.fill")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(IronlineTheme.accent)
+                } else {
+                    ForEach(activeSplits) { split in
+                        activeSplitSection(split)
                     }
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Exercise Library")
-                            .font(IronlineTheme.cardTitle)
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                        Text("\(activeExercises.count) exercises • \(customExerciseCount) custom")
-                            .font(.subheadline)
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
+                    if !otherSplits.isEmpty {
+                        Section {
+                            ForEach(otherSplits) { split in
+                                otherSplitRow(split)
+                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                        Button {
+                                            activateSplit(split)
+                                        } label: {
+                                            Label("Activate", systemImage: "checkmark.circle")
+                                        }
+                                        .tint(IronlineTheme.accent)
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
+                                            splitPendingDelete = split
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
 
-                    Spacer()
+                                        Button {
+                                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                            _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
+                                        } label: {
+                                            Label("Duplicate", systemImage: "doc.on.doc")
+                                        }
+                                        .tint(IronlineTheme.info)
+                                    }
+                                    .contextMenu {
+                                        Button {
+                                            activateSplit(split)
+                                        } label: {
+                                            Label("Set as Active Rotation", systemImage: "checkmark.circle")
+                                        }
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(IronlineTheme.textTertiary)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
+                                        Button {
+                                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                            _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
+                                        } label: {
+                                            Label("Duplicate Split", systemImage: "doc.on.doc")
+                                        }
 
-    private func splitCard(_ split: WorkoutSplit) -> some View {
-        let days = split.sortedDays
-        let scheduledSet = Set(days.flatMap(\.scheduledWeekdays))
+                                        Divider()
 
-        return CardContainer {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                HStack(alignment: .top, spacing: 10) {
-                    NavigationLink {
-                        SplitDetailView(split: split, onStartWorkout: onStartWorkout)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Text(split.name)
-                                    .font(IronlineTheme.sectionTitle)
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                                    .lineLimit(1)
-
-                                InlineBadge(
-                                    text: split.isActive ? "Active" : "Inactive",
-                                    color: split.isActive ? IronlineTheme.accent : IronlineTheme.textTertiary
-                                )
+                                        Button(role: .destructive) {
+                                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
+                                            splitPendingDelete = split
+                                        } label: {
+                                            Label("Delete Split", systemImage: "trash")
+                                        }
+                                    }
                             }
-
-                            if !split.splitDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(split.splitDescription)
-                                    .font(.caption)
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                                    .lineLimit(2)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-
-                    Menu {
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            editingSplit = split
-                        } label: {
-                            Label("Rename / Edit Info", systemImage: "pencil")
-                        }
-
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            split.isActive.toggle()
-                            split.updatedAt = Date()
-                            WorkoutSessionService.saveContext(modelContext)
-                        } label: {
-                            Label(
-                                split.isActive ? "Mark Inactive" : "Set Active",
-                                systemImage: split.isActive ? "pause.circle" : "checkmark.circle"
-                            )
-                        }
-
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            _ = WorkoutSessionService.duplicateSplit(split, context: modelContext)
-                        } label: {
-                            Label("Duplicate Split", systemImage: "doc.on.doc")
-                        }
-
-                        Divider()
-
-                        Button(role: .destructive) {
-                            HapticsManager.shared.destructive(enabled: hapticsEnabled)
-                            splitPendingDelete = split
-                        } label: {
-                            Label("Delete Split", systemImage: "trash")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Options for \(split.name)")
-                }
-
-                WeekdaySummaryRow(activeDays: scheduledSet)
-
-                if days.isEmpty {
-                    NavigationLink {
-                        SplitDetailView(split: split, onStartWorkout: onStartWorkout)
-                    } label: {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundStyle(IronlineTheme.accent)
-                            Text("Add workout days to this split")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
+                        } header: {
+                            Text("Other Splits")
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                        }
+                    }
+                }
+
+                // Single compact row to Exercise Library
+                Section {
+                    NavigationLink {
+                        ExerciseLibraryView(mode: .browse, hapticsEnabled: hapticsEnabled)
+                    } label: {
+                        HStack(spacing: IronlineTheme.spacingM) {
+                            Image(systemName: "books.vertical")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .frame(width: 24)
+
+                            Text("Exercise Library")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(IronlineTheme.textPrimary)
+
+                            Spacer()
+
+                            Text("\(activeExercises.count)")
+                                .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                                .fill(IronlineTheme.surfaceElevated)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    VStack(spacing: IronlineTheme.spacingS) {
-                        ForEach(days) { day in
-                            dayQuickCard(day)
-                        }
-                    }
-                }
-
-                Divider().overlay(IronlineTheme.border.opacity(0.6))
-
-                HStack {
-                    Toggle(isOn: Binding(
-                        get: { split.isActive },
-                        set: { newValue in
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            split.isActive = newValue
-                            split.updatedAt = Date()
-                            WorkoutSessionService.saveContext(modelContext)
-                        }
-                    )) {
-                        Text(split.isActive ? "Active" : "Inactive")
-                            .font(IronlineTheme.captionLabel)
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-                    .toggleStyle(.switch)
-                    .tint(IronlineTheme.accent)
-                    .labelsHidden()
-
-                    Text(split.isActive ? "Active" : "Inactive")
-                        .font(IronlineTheme.captionLabel)
-                        .foregroundStyle(split.isActive ? IronlineTheme.accent : IronlineTheme.textTertiary)
-
-                    Spacer()
-
-                    NavigationLink {
-                        SplitDetailView(split: split, onStartWorkout: onStartWorkout)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("Manage Split")
-                                .font(.subheadline.weight(.semibold))
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.bold))
-                        }
-                        .foregroundStyle(IronlineTheme.accent)
                         .frame(minHeight: 36)
                     }
-                    .buttonStyle(.plain)
                 }
+                .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
+            }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
+            .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, 88, for: .scrollContent)
+        }
+        .navigationTitle("Routines")
+        .navigationDestination(item: $selectedDayForEditor) { day in
+            RoutineDayEditorView(day: day, onStartWorkout: onStartWorkout)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                    showingCreateSplitSheet = true
+                } label: {
+                    Label("New Split", systemImage: "plus")
+                }
+                .tint(IronlineTheme.accent)
+                .accessibilityLabel("Create new workout split")
+            }
+        }
+        .sheet(isPresented: $showingCreateSplitSheet) {
+            NavigationStack {
+                SplitFormSheet(
+                    title: "New Split",
+                    hapticsEnabled: hapticsEnabled
+                ) { name, description, isActive in
+                    createSplit(name: name, description: description, isActive: isActive)
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog(
+            "Delete Split?",
+            isPresented: Binding(
+                get: { splitPendingDelete != nil },
+                set: { if !$0 { splitPendingDelete = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: splitPendingDelete
+        ) { split in
+            Button("Delete \"\(split.name)\"", role: .destructive) {
+                deleteSplit(split)
+            }
+            Button("Cancel", role: .cancel) {
+                splitPendingDelete = nil
+            }
+        } message: { _ in
+            Text("Deleting this split removes its routine templates. Past completed workouts stay intact.")
+        }
+    }
+
+    // MARK: - Sections & Rows
+
+    private func activeSplitSection(_ split: WorkoutSplit) -> some View {
+        let days = split.sortedDays
+        let upNextID = nextUpDayID
+
+        return Section {
+            if days.isEmpty {
+                NavigationLink {
+                    SplitDetailView(split: split, onStartWorkout: onStartWorkout)
+                } label: {
+                    HStack(spacing: IronlineTheme.spacingS) {
+                        Image(systemName: "plus.circle")
+                            .foregroundStyle(IronlineTheme.accent)
+                        Text("Add routine days")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    }
+                    .frame(minHeight: 36)
+                }
+                .listRowBackground(IronlineTheme.surface)
+                .listRowSeparatorTint(IronlineTheme.hairline)
+            } else {
+                ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                    rotationDayRow(day, position: index + 1, isUpNext: day.id == upNextID)
+                        .listRowBackground(IronlineTheme.surface)
+                        .listRowSeparatorTint(IronlineTheme.hairline)
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button {
+                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                onStartWorkout(day)
+                            } label: {
+                                Label("Start", systemImage: "play.fill")
+                            }
+                            .tint(IronlineTheme.accent)
+                        }
+                        .contextMenu {
+                            Button {
+                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                onStartWorkout(day)
+                            } label: {
+                                Label("Start Workout", systemImage: "play.fill")
+                            }
+
+                            Button {
+                                selectedDayForEditor = day
+                            } label: {
+                                Label("Edit Routine", systemImage: "pencil")
+                            }
+                        }
+                }
+            }
+        } header: {
+            HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
+                Text(split.name)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: IronlineTheme.spacingS)
+
+                NavigationLink {
+                    SplitDetailView(split: split, onStartWorkout: onStartWorkout)
+                } label: {
+                    Text("Edit Split")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.accent)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .textCase(nil)
             }
         }
     }
 
-    private func dayQuickCard(_ day: WorkoutDay) -> some View {
+    private func rotationDayRow(_ day: WorkoutDay, position: Int, isUpNext: Bool) -> some View {
         let exerciseCount = day.routineExercises.count
         let setCount = day.routineExercises.reduce(0) { $0 + $1.targetSets }
-        let weekdays = day.scheduledWeekdays
 
         return HStack(spacing: IronlineTheme.spacingM) {
-            NavigationLink {
-                RoutineDayEditorView(day: day, onStartWorkout: onStartWorkout)
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
+            Text("\(position)")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isUpNext ? IronlineTheme.accent : IronlineTheme.textTertiary)
+                .frame(width: 20, alignment: .center)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
                     Text(day.name)
-                        .font(IronlineTheme.cardTitle)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        Text("\(exerciseCount) ex • \(setCount) sets")
-                            .font(.caption)
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                    if isUpNext {
+                        Circle()
+                            .fill(IronlineTheme.accentFill)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
 
-                        if let duration = day.targetDurationMinutes {
-                            Text("•")
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                            Text("\(duration)m")
-                                .font(.caption)
-                                .foregroundStyle(IronlineTheme.info)
-                        }
-
-                        if !weekdays.isEmpty {
-                            Text("•")
-                                .foregroundStyle(IronlineTheme.textTertiary)
-                            Text(weekdays.map(\.shortName).joined(separator: "/"))
-                                .font(.caption)
-                                .foregroundStyle(IronlineTheme.accent)
-                                .lineLimit(1)
-                        }
+                        Text("Up Next")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(IronlineTheme.accent)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+
+                Text("\(exerciseCount) ex · \(setCount) \(setCount == 1 ? "set" : "sets")")
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                 onStartWorkout(day)
             } label: {
-                HStack(spacing: 4) {
+                ZStack {
+                    Circle()
+                        .fill(isUpNext ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
+                        .frame(width: 34, height: 34)
                     Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
-                    Text("Start")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(isUpNext ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
+                        .offset(x: 1)
                 }
-                .foregroundStyle(IronlineTheme.accentInk)
-                .padding(.horizontal, 14)
-                .frame(minHeight: IronlineTheme.minTouchTarget - 6)
-                .background(
-                    Capsule()
-                        .fill(IronlineTheme.accentFill)
-                )
+                .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             .accessibilityLabel("Start \(day.name)")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                .fill(IronlineTheme.surfaceElevated)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                .stroke(IronlineTheme.border.opacity(0.8), lineWidth: 1)
-        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+            selectedDayForEditor = day
+        }
+        .padding(.vertical, 2)
     }
 
+    private func otherSplitRow(_ split: WorkoutSplit) -> some View {
+        let dayCount = split.days.count
+        let exerciseCount = split.days.reduce(0) { $0 + $1.routineExercises.count }
+
+        return NavigationLink {
+            SplitDetailView(split: split, onStartWorkout: onStartWorkout)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(split.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .lineLimit(1)
+
+                Text("\(dayCount) \(dayCount == 1 ? "day" : "days") · \(exerciseCount) ex")
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+            }
+            .padding(.vertical, 2)
+        }
+        .listRowBackground(IronlineTheme.surface)
+        .listRowSeparatorTint(IronlineTheme.hairline)
+    }
+
+    // MARK: - Actions
+
     private func createSplit(name: String, description: String, isActive: Bool) {
+        if isActive {
+            for existing in splits where existing.isActive {
+                existing.isActive = false
+                existing.updatedAt = Date()
+            }
+        }
         let nextOrder = (splits.map(\.sortOrder).max() ?? -1) + 1
         let split = WorkoutSplit(
             name: name,
@@ -428,6 +385,18 @@ public struct RoutinesView: View {
             sortOrder: nextOrder
         )
         modelContext.insert(split)
+        WorkoutSessionService.saveContext(modelContext)
+    }
+
+    private func activateSplit(_ split: WorkoutSplit) {
+        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+        for existing in splits {
+            let shouldBeActive = existing.id == split.id
+            if existing.isActive != shouldBeActive {
+                existing.isActive = shouldBeActive
+                existing.updatedAt = Date()
+            }
+        }
         WorkoutSessionService.saveContext(modelContext)
     }
 

@@ -1,19 +1,20 @@
 import SwiftUI
 import SwiftData
 
-/// Focus identifier passed up to ActiveWorkoutView so the keyboard toolbar can adjust weight or dismiss smoothly.
+/// Focus identifier passed up to ActiveWorkoutView so the keyboard toolbar can adjust values, advance, or dismiss smoothly.
 public enum ActiveFieldFocus: Hashable {
     case weight(UUID)
     case reps(UUID)
 }
 
-/// Interactive exercise logging card designed for fast, one-handed gym input.
+/// Calm, full-width, hairline-separated exercise logging section sitting directly on IronlineTheme.background.
 public struct ExerciseLogCard: View {
     public let exercise: SessionExercise
     public let session: WorkoutSession
     public let preferences: AppPreferences
     public let allSessions: [WorkoutSession]
     public var focusedField: FocusState<ActiveFieldFocus?>.Binding
+    public let highlightedSetID: UUID?
     public let onSubstitute: () -> Void
     public let onReorder: () -> Void
     public let onRequestRemove: () -> Void
@@ -31,6 +32,7 @@ public struct ExerciseLogCard: View {
         preferences: AppPreferences,
         allSessions: [WorkoutSession],
         focusedField: FocusState<ActiveFieldFocus?>.Binding,
+        highlightedSetID: UUID? = nil,
         onSubstitute: @escaping () -> Void,
         onReorder: @escaping () -> Void,
         onRequestRemove: @escaping () -> Void,
@@ -41,6 +43,7 @@ public struct ExerciseLogCard: View {
         self.preferences = preferences
         self.allSessions = allSessions
         self.focusedField = focusedField
+        self.highlightedSetID = highlightedSetID
         self.onSubstitute = onSubstitute
         self.onReorder = onReorder
         self.onRequestRemove = onRequestRemove
@@ -51,28 +54,54 @@ public struct ExerciseLogCard: View {
         exercise.sortedSets
     }
 
-    private var allCompleted: Bool {
-        !exercise.sets.isEmpty && exercise.completedSetCount == exercise.sets.count
+    private var trimmedNote: String {
+        exercise.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var customRestSubtitle: String? {
+        guard exercise.restSeconds != preferences.defaultRestSeconds else { return nil }
+        return exercise.restSeconds == 0
+            ? "Auto-rest off"
+            : "\(UnitConverter.formatCountdown(exercise.restSeconds)) rest"
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             headerSection
-            if !exercise.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                noteBanner
-            }
+                .padding(.horizontal, IronlineTheme.spacingL)
+
             tableHeader
-            setsList
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.top, 2)
+
+            VStack(spacing: 2) {
+                ForEach(sortedSets, id: \.id) { loggedSet in
+                    LoggedSetRow(
+                        loggedSet: loggedSet,
+                        workingSetIndex: workingSetOrdinal(for: loggedSet),
+                        preferences: preferences,
+                        canDelete: exercise.sets.count > 1,
+                        isNextUp: loggedSet.id == highlightedSetID,
+                        focusedField: focusedField,
+                        onToggleComplete: {
+                            handleToggleCompletion(loggedSet)
+                        },
+                        onDelete: {
+                            handleDeleteSet(loggedSet)
+                        },
+                        onDuplicate: {
+                            handleDuplicateSet(loggedSet)
+                        }
+                    )
+                }
+            }
+            .padding(.horizontal, IronlineTheme.spacingS)
+
             addSetButton
+                .padding(.horizontal, IronlineTheme.spacingL)
         }
-        .padding(.horizontal, IronlineTheme.spacingM)
         .padding(.vertical, IronlineTheme.spacingL)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge)
-                .stroke(allCompleted ? IronlineTheme.success.opacity(0.45) : IronlineTheme.border, lineWidth: 1)
-        )
-        .opacity(exercise.isSkipped ? 0.62 : 1.0)
+        .opacity(exercise.isSkipped ? 0.52 : 1.0)
         .sheet(isPresented: $showingRestSheet) {
             ExerciseRestDurationSheet(
                 exercise: exercise,
@@ -91,187 +120,135 @@ public struct ExerciseLogCard: View {
         }
     }
 
+    // MARK: - Quiet Header
+
     private var headerSection: some View {
-        HStack(alignment: .top, spacing: IronlineTheme.spacingS) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(exercise.exerciseNameSnapshot)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(exercise.isSkipped ? IronlineTheme.textSecondary : IronlineTheme.textPrimary)
-                        .strikethrough(exercise.isSkipped)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(exercise.exerciseNameSnapshot)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(exercise.isSkipped ? IronlineTheme.textSecondary : IronlineTheme.textPrimary)
+                    .strikethrough(exercise.isSkipped)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                if let subFrom = exercise.substitutedFromName, !subFrom.isEmpty {
-                    Text("Swapped from \(subFrom)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(IronlineTheme.info)
-                }
-
-                HStack(spacing: 6) {
-                    InlineBadge(text: exercise.muscleGroup.shortName, tint: IronlineTheme.textSecondary)
-                    InlineBadge(text: exercise.equipment.rawValue, tint: IronlineTheme.textTertiary)
-
-                    if exercise.isSkipped {
-                        InlineBadge(text: "SKIPPED", tint: IronlineTheme.warning)
-                    } else {
-                        Text("\(exercise.completedSetCount)/\(exercise.sets.count)")
-                            .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(allCompleted ? IronlineTheme.success : IronlineTheme.textSecondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(
-                                allCompleted ? IronlineTheme.successSoft : IronlineTheme.surfaceElevated,
-                                in: Capsule()
-                            )
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            HStack(spacing: 4) {
-                // Rest duration chip
-                Button {
-                    HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                    showingRestSheet = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: exercise.restSeconds > 0 ? "timer" : "bell.slash")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(exercise.restSeconds > 0 ? restChipLabel(exercise.restSeconds) : "Off")
-                            .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
-                    }
-                    .foregroundStyle(exercise.restSeconds > 0 ? IronlineTheme.accent : IronlineTheme.textTertiary)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 36)
-                    .background(
-                        exercise.restSeconds > 0 ? IronlineTheme.accentSoft : IronlineTheme.surfaceElevated,
-                        in: Capsule()
-                    )
-                }
-                .buttonStyle(.plain)
-                .frame(minHeight: IronlineTheme.minTouchTarget)
-                .accessibilityLabel("Rest timer \(exercise.restSeconds) seconds. Tap to change.")
-
-                // Overflow menu
-                Menu {
+                if !trimmedNote.isEmpty {
                     Button {
                         draftNote = exercise.notes
                         showingNoteSheet = true
                     } label: {
-                        Label(exercise.notes.isEmpty ? "Add Note" : "Edit Note", systemImage: "note.text")
+                        Text(trimmedNote)
+                            .font(.caption)
+                            .italic()
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
-
-                    Button {
-                        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                        onSubstitute()
-                    } label: {
-                        Label("Substitute Exercise", systemImage: "arrow.left.arrow.right")
-                    }
-
-                    Button {
-                        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                        exercise.isSkipped.toggle()
-                        WorkoutSessionService.saveContext(modelContext)
-                    } label: {
-                        Label(exercise.isSkipped ? "Unskip Exercise" : "Skip Exercise", systemImage: exercise.isSkipped ? "arrow.uturn.backward" : "forward")
-                    }
-
-                    Button {
-                        HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                        onReorder()
-                    } label: {
-                        Label("Reorder Exercises", systemImage: "arrow.up.arrow.down")
-                    }
-
-                    Divider()
-
-                    Button(role: .destructive) {
-                        HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
-                        onRequestRemove()
-                    } label: {
-                        Label("Remove Exercise", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .accessibilityLabel("More options for \(exercise.exerciseNameSnapshot)")
+
+                if let subFrom = exercise.substitutedFromName, !subFrom.isEmpty {
+                    Text("Swapped from \(subFrom)")
+                        .font(.caption)
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                        .lineLimit(1)
+                }
+
+                if exercise.isSkipped {
+                    Text("Skipped")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(IronlineTheme.warning)
+                } else if let customRest = customRestSubtitle {
+                    Text(customRest)
+                        .font(.caption2)
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                }
             }
+
+            Spacer(minLength: 8)
+
+            Menu {
+                Button {
+                    draftNote = exercise.notes
+                    showingNoteSheet = true
+                } label: {
+                    Label(trimmedNote.isEmpty ? "Add Note" : "Edit Note", systemImage: "note.text")
+                }
+
+                Button {
+                    HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                    showingRestSheet = true
+                } label: {
+                    Label(
+                        exercise.restSeconds == 0
+                            ? "Rest Duration (Off)"
+                            : "Rest Duration (\(UnitConverter.formatCountdown(exercise.restSeconds)))",
+                        systemImage: "timer"
+                    )
+                }
+
+                Button {
+                    HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                    onSubstitute()
+                } label: {
+                    Label("Substitute Exercise", systemImage: "arrow.left.arrow.right")
+                }
+
+                Button {
+                    HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                    exercise.isSkipped.toggle()
+                    WorkoutSessionService.saveContext(modelContext)
+                } label: {
+                    Label(
+                        exercise.isSkipped ? "Unskip Exercise" : "Skip Exercise",
+                        systemImage: exercise.isSkipped ? "arrow.uturn.backward" : "forward"
+                    )
+                }
+
+                Button {
+                    HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                    onReorder()
+                } label: {
+                    Label("Reorder Exercises", systemImage: "arrow.up.arrow.down")
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
+                    onRequestRemove()
+                } label: {
+                    Label("Remove Exercise", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(IronlineTheme.textTertiary)
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Options for \(exercise.exerciseNameSnapshot)")
         }
     }
 
-    private var noteBanner: some View {
-        Button {
-            draftNote = exercise.notes
-            showingNoteSheet = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "note.text")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.accent)
-                Text(exercise.notes)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, IronlineTheme.spacingM)
-            .padding(.vertical, IronlineTheme.spacingS)
-            .background(IronlineTheme.surfaceInput, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
-        }
-        .buttonStyle(.plain)
-    }
+    // MARK: - 5-Column Header (SET | PREV | LB/KG | REPS | ✓)
 
     private var tableHeader: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text("SET")
-                .frame(width: 38, alignment: .center)
+                .frame(width: 36, alignment: .center)
             Text("PREV")
-                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(preferences.weightUnit.symbol.uppercased())
-                .frame(width: 72, alignment: .center)
-            Text("TGT")
-                .frame(width: 34, alignment: .center)
+                .frame(width: 74, alignment: .center)
             Text("REPS")
-                .frame(width: 58, alignment: .center)
+                .frame(width: 62, alignment: .center)
             Image(systemName: "checkmark")
                 .frame(width: 44, alignment: .center)
+                .accessibilityHidden(true)
         }
-        .font(.system(size: 10, weight: .bold))
-        .tracking(0.6)
+        .font(.system(size: 10, weight: .semibold))
+        .tracking(0.5)
         .foregroundStyle(IronlineTheme.textTertiary)
-        .padding(.horizontal, 2)
-    }
-
-    private var setsList: some View {
-        VStack(spacing: 6) {
-            ForEach(Array(sortedSets.enumerated()), id: \.element.id) { _, loggedSet in
-                LoggedSetRow(
-                    loggedSet: loggedSet,
-                    exercise: exercise,
-                    workingSetIndex: workingSetOrdinal(for: loggedSet),
-                    preferences: preferences,
-                    allSessions: allSessions,
-                    canDelete: exercise.sets.count > 1,
-                    focusedField: focusedField,
-                    onToggleComplete: {
-                        handleToggleCompletion(loggedSet)
-                    },
-                    onDelete: {
-                        handleDeleteSet(loggedSet)
-                    },
-                    onDuplicate: {
-                        handleDuplicateSet(loggedSet)
-                    }
-                )
-            }
-        }
     }
 
     private var addSetButton: some View {
@@ -279,19 +256,21 @@ public struct ExerciseLogCard: View {
             HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
             _ = WorkoutSessionService.addSet(to: exercise, context: modelContext)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12, weight: .semibold))
                 Text("Add Set")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.medium))
             }
-            .foregroundStyle(IronlineTheme.textPrimary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background(IronlineTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
+            .foregroundStyle(IronlineTheme.textSecondary)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Add set to \(exercise.exerciseNameSnapshot)")
     }
+
+    // MARK: - Actions
 
     private func workingSetOrdinal(for target: LoggedSet) -> Int {
         var count = 0
@@ -331,6 +310,11 @@ public struct ExerciseLogCard: View {
     }
 
     private func handleDeleteSet(_ loggedSet: LoggedSet) {
+        if case let .weight(id) = focusedField.wrappedValue, id == loggedSet.id {
+            focusedField.wrappedValue = nil
+        } else if case let .reps(id) = focusedField.wrappedValue, id == loggedSet.id {
+            focusedField.wrappedValue = nil
+        }
         HapticsManager.shared.destructive(enabled: preferences.hapticsEnabled)
         WorkoutSessionService.removeSet(loggedSet, from: exercise, context: modelContext)
     }
@@ -344,26 +328,16 @@ public struct ExerciseLogCard: View {
         newSet.setType = loggedSet.setType
         WorkoutSessionService.saveContext(modelContext)
     }
-
-    private func restChipLabel(_ seconds: Int) -> String {
-        if seconds >= 60 && seconds % 60 == 0 {
-            return "\(seconds / 60)m"
-        }
-        if seconds >= 60 {
-            return UnitConverter.formatCountdown(seconds)
-        }
-        return "\(seconds)s"
-    }
 }
 
-/// Individual set row with fast numeric inputs, set-type cycling, previous performance prefill, and 44x44 check button.
+// MARK: - Set Row
+
 private struct LoggedSetRow: View {
     let loggedSet: LoggedSet
-    let exercise: SessionExercise
     let workingSetIndex: Int
     let preferences: AppPreferences
-    let allSessions: [WorkoutSession]
     let canDelete: Bool
+    let isNextUp: Bool
     var focusedField: FocusState<ActiveFieldFocus?>.Binding
     let onToggleComplete: () -> Void
     let onDelete: () -> Void
@@ -377,8 +351,20 @@ private struct LoggedSetRow: View {
     @State private var isEditingReps = false
     @State private var dragOffset: CGFloat = 0
 
+    private var hasPrevious: Bool {
+        loggedSet.previousWeightKg != nil || loggedSet.previousReps != nil
+    }
+
+    private var isWeightFocused: Bool {
+        focusedField.wrappedValue == .weight(loggedSet.id)
+    }
+
+    private var isRepsFocused: Bool {
+        focusedField.wrappedValue == .reps(loggedSet.id)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             ZStack(alignment: .trailing) {
                 if canDelete && dragOffset < -8 {
                     Button(role: .destructive) {
@@ -386,12 +372,14 @@ private struct LoggedSetRow: View {
                         onDelete()
                     } label: {
                         Image(systemName: "trash.fill")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 64, height: 48)
-                            .background(IronlineTheme.danger, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
+                            .frame(width: 60, height: 42)
+                            .background(IronlineTheme.danger, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous))
                     }
+                    .accessibilityLabel("Delete set")
                     .buttonStyle(.plain)
+                    .padding(.trailing, IronlineTheme.spacingS)
                 }
 
                 rowContent
@@ -402,28 +390,47 @@ private struct LoggedSetRow: View {
             if loggedSet.isCompleted && !loggedSet.achievedPRTypes.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "trophy.fill")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(IronlineTheme.accent)
-                    ForEach(loggedSet.achievedPRTypes) { pr in
-                        Text(pr.rawValue)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(IronlineTheme.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(IronlineTheme.accentSoft, in: Capsule())
-                    }
+                    Text(loggedSet.achievedPRTypes.map(\.rawValue).joined(separator: " · "))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.accent)
                 }
-                .padding(.leading, 44)
-                .padding(.bottom, 2)
-                .transition(.scale.combined(with: .opacity))
+                .padding(.leading, 52)
+                .padding(.bottom, 4)
+                .transition(.opacity)
             }
         }
         .onAppear(perform: syncFromModel)
-        .onChange(of: loggedSet.weightKg) { _, _ in
-            if !isEditingWeight { syncWeightText() }
+        .onDisappear {
+            flushPendingEdits(save: true)
         }
-        .onChange(of: loggedSet.actualReps) { _, _ in
-            if !isEditingReps { syncRepsText() }
+        .onChange(of: focusedField.wrappedValue) { oldFocus, newFocus in
+            let wasWeight = oldFocus == .weight(loggedSet.id)
+            let wasReps = oldFocus == .reps(loggedSet.id)
+            if wasWeight && newFocus != .weight(loggedSet.id) {
+                commitWeight(save: true)
+                syncWeightText()
+            }
+            if wasReps && newFocus != .reps(loggedSet.id) {
+                commitReps(save: true)
+                syncRepsText()
+            }
+        }
+        .onChange(of: loggedSet.weightKg) { _, newKg in
+            let currentDisplay = UnitConverter.displayWeight(newKg, in: preferences.weightUnit)
+            let cleaned = weightText.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespacesAndNewlines)
+            let typedDisplay = cleaned.isEmpty ? 0 : (Double(cleaned) ?? -1)
+            if !isEditingWeight || abs(currentDisplay - typedDisplay) > 0.01 {
+                syncWeightText()
+            }
+        }
+        .onChange(of: loggedSet.actualReps) { _, newReps in
+            let cleaned = repsText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let typedReps = cleaned.isEmpty ? 0 : (Int(cleaned) ?? -1)
+            if !isEditingReps || newReps != typedReps {
+                syncRepsText()
+            }
         }
         .onChange(of: preferences.weightUnitRaw) { _, _ in
             syncWeightText()
@@ -441,7 +448,7 @@ private struct LoggedSetRow: View {
                 }
             }
 
-            if loggedSet.previousWeightKg != nil || loggedSet.previousReps != nil {
+            if hasPrevious {
                 Button {
                     applyPreviousPerformance()
                 } label: {
@@ -460,49 +467,56 @@ private struct LoggedSetRow: View {
                 Button(role: .destructive) {
                     onDelete()
                 } label: {
-                    Label("Delete Set", systemImage: "trash")
+                    Label("Remove Set", systemImage: "trash")
                 }
             }
         }
     }
 
     private var rowContent: some View {
-        let rowBg: Color = loggedSet.isCompleted
-            ? IronlineTheme.success.opacity(0.11)
-            : Color.clear
+        let rowBackground: Color = {
+            if isNextUp && !loggedSet.isCompleted {
+                return IronlineTheme.accentSoft.opacity(0.45)
+            }
+            if loggedSet.isCompleted {
+                return IronlineTheme.surface.opacity(0.45)
+            }
+            return .clear
+        }()
 
-        return HStack(spacing: 6) {
-            // SET badge (tap to cycle working -> warmup -> dropSet -> failure)
+        return HStack(spacing: 8) {
+            // SET badge (tap to cycle Working -> Warm-up -> Drop -> Failure)
             Button {
                 cycleSetType()
             } label: {
                 setBadgeView
-                    .frame(width: 38, height: 44)
+                    .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Set type \(loggedSet.setType.rawValue). Tap to cycle.")
 
-            // PREV performance (tap to copy into current set)
+            // PREV performance (tap to copy previous weight & reps into current row)
             Button {
                 applyPreviousPerformance()
             } label: {
                 Text(previousLabel)
-                    .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(IronlineTheme.textTertiary)
+                    .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(hasPrevious ? IronlineTheme.textSecondary : IronlineTheme.textTertiary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(loggedSet.previousWeightKg == nil && loggedSet.previousReps == nil)
+            .disabled(!hasPrevious)
+            .accessibilityLabel(hasPrevious ? "Previous \(previousLabel). Tap to copy." : previousLabel)
 
-            // WEIGHT numeric input
+            // WEIGHT inline input (74pt, borderless tinted, lime ring only on focus)
             TextField("0", text: $weightText, onEditingChanged: { editing in
                 isEditingWeight = editing
                 if !editing {
-                    commitWeight()
+                    commitWeight(save: true)
                     syncWeightText()
                 }
             })
@@ -510,36 +524,32 @@ private struct LoggedSetRow: View {
             .keyboardType(.decimalPad)
             #endif
             .multilineTextAlignment(.center)
-            .font(IronlineTheme.tabularBody(.bold))
-            .foregroundStyle(IronlineTheme.textPrimary)
-            .frame(width: 72, height: 40)
+            .font(IronlineTheme.tabularBody(.semibold))
+            .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.textSecondary : IronlineTheme.textPrimary)
+            .frame(width: 74, height: 38)
             .background(
-                loggedSet.isCompleted ? IronlineTheme.success.opacity(0.08) : IronlineTheme.surfaceInput,
-                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
+                IronlineTheme.surfaceInput,
+                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                    .stroke(focusedField.wrappedValue == .weight(loggedSet.id) ? IronlineTheme.accent : IronlineTheme.border.opacity(0.6), lineWidth: 1)
-            )
+            .overlay {
+                if isWeightFocused {
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+                        .strokeBorder(IronlineTheme.accent, lineWidth: 1.5)
+                }
+            }
             .focused(focusedField, equals: .weight(loggedSet.id))
             .onChange(of: weightText) { _, newVal in
                 if isEditingWeight {
-                    commitWeight(raw: newVal)
+                    commitWeight(raw: newVal, save: false)
                 }
             }
             .accessibilityLabel("Weight in \(preferences.weightUnit.symbol)")
 
-            // TARGET reps
-            Text("\(loggedSet.targetReps)")
-                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(IronlineTheme.textSecondary)
-                .frame(width: 34, height: 40)
-
-            // REPS numeric input
+            // REPS inline input (62pt, borderless tinted, lime ring only on focus)
             TextField("0", text: $repsText, onEditingChanged: { editing in
                 isEditingReps = editing
                 if !editing {
-                    commitReps()
+                    commitReps(save: true)
                     syncRepsText()
                 }
             })
@@ -547,56 +557,64 @@ private struct LoggedSetRow: View {
             .keyboardType(.numberPad)
             #endif
             .multilineTextAlignment(.center)
-            .font(IronlineTheme.tabularBody(.bold))
-            .foregroundStyle(IronlineTheme.textPrimary)
-            .frame(width: 58, height: 40)
+            .font(IronlineTheme.tabularBody(.semibold))
+            .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.textSecondary : IronlineTheme.textPrimary)
+            .frame(width: 62, height: 38)
             .background(
-                loggedSet.isCompleted ? IronlineTheme.success.opacity(0.08) : IronlineTheme.surfaceInput,
-                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
+                IronlineTheme.surfaceInput,
+                in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                    .stroke(focusedField.wrappedValue == .reps(loggedSet.id) ? IronlineTheme.accent : IronlineTheme.border.opacity(0.6), lineWidth: 1)
-            )
+            .overlay {
+                if isRepsFocused {
+                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+                        .strokeBorder(IronlineTheme.accent, lineWidth: 1.5)
+                }
+            }
             .focused(focusedField, equals: .reps(loggedSet.id))
             .onChange(of: repsText) { _, newVal in
                 if isEditingReps {
-                    commitReps(raw: newVal)
+                    commitReps(raw: newVal, save: false)
                 }
             }
             .accessibilityLabel("Reps completed")
 
-            // Completion checkmark (44x44 ergonomic target)
+            // Completion check (44x44 ergonomic target)
             Button {
-                commitWeight()
-                commitReps()
+                flushPendingEdits(save: false)
                 onToggleComplete()
             } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                        .fill(loggedSet.isCompleted ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                        .frame(width: 40, height: 40)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                                .stroke(loggedSet.isCompleted ? Color.clear : IronlineTheme.borderStrong, lineWidth: 1)
-                        )
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(loggedSet.isCompleted ? IronlineTheme.accentFill : Color.clear)
+                        .frame(width: 30, height: 30)
+                        .overlay {
+                            if !loggedSet.isCompleted {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(
+                                        isNextUp ? IronlineTheme.textSecondary : IronlineTheme.borderStrong,
+                                        lineWidth: 1.25
+                                    )
+                            }
+                        }
 
                     Image(systemName: "checkmark")
-                        .font(.system(size: 16, weight: .black))
-                        .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.accentInk : IronlineTheme.textTertiary)
-                        .scaleEffect(loggedSet.isCompleted ? 1.0 : 0.85)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(loggedSet.isCompleted ? IronlineTheme.accentInk : IronlineTheme.textTertiary.opacity(0.65))
                 }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .animation(.spring(response: 0.25, dampingFraction: 0.65), value: loggedSet.isCompleted)
+            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: loggedSet.isCompleted)
             .accessibilityLabel(loggedSet.isCompleted ? "Mark set incomplete" : "Complete set")
         }
-        .padding(.horizontal, 2)
-        .padding(.vertical, 2)
-        .background(rowBg, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
-        .animation(.easeInOut(duration: 0.18), value: loggedSet.isCompleted)
+        .padding(.horizontal, IronlineTheme.spacingS)
+        .background(
+            rowBackground,
+            in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
+        )
+        .animation(.easeOut(duration: 0.18), value: isNextUp)
+        .animation(.easeOut(duration: 0.18), value: loggedSet.isCompleted)
     }
 
     private var setBadgeView: some View {
@@ -607,8 +625,8 @@ private struct LoggedSetRow: View {
         switch loggedSet.setType {
         case .working:
             label = "\(workingSetIndex)"
-            textColor = loggedSet.isCompleted ? IronlineTheme.success : IronlineTheme.textPrimary
-            bgColor = loggedSet.isCompleted ? IronlineTheme.successSoft : IronlineTheme.surfaceElevated
+            textColor = loggedSet.isCompleted ? IronlineTheme.textTertiary : (isNextUp ? IronlineTheme.accent : IronlineTheme.textSecondary)
+            bgColor = .clear
         case .warmup:
             label = "W"
             textColor = IronlineTheme.warning
@@ -624,41 +642,39 @@ private struct LoggedSetRow: View {
         }
 
         return Text(label)
-            .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundStyle(textColor)
-            .frame(width: 30, height: 30)
-            .background(bgColor, in: RoundedRectangle(cornerRadius: 8))
+            .frame(width: 26, height: 26)
+            .background(bgColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     private var previousLabel: String {
-        guard let prevKg = loggedSet.previousWeightKg, let prevReps = loggedSet.previousReps else {
-            return "—"
+        if let prevKg = loggedSet.previousWeightKg, let prevReps = loggedSet.previousReps {
+            if prevKg <= 0 {
+                return "BW × \(prevReps)"
+            }
+            let formatted = UnitConverter.formatWeight(prevKg, unit: preferences.weightUnit, includeUnit: false)
+            return "\(formatted) × \(prevReps)"
         }
-        if prevKg <= 0 {
-            return "BW × \(prevReps)"
+        if loggedSet.targetReps > 0 {
+            return "Target \(loggedSet.targetReps)"
         }
-        let formatted = UnitConverter.formatWeight(prevKg, unit: preferences.weightUnit, includeUnit: false)
-        return "\(formatted) × \(prevReps)"
+        return "—"
     }
 
     private var swipeToDeleteGesture: some Gesture {
         DragGesture(minimumDistance: 24)
             .onChanged { value in
                 guard canDelete else { return }
-                // Only engage for clearly horizontal left swipes so vertical scrolling remains effortless
                 guard abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
                 if value.translation.width < 0 {
-                    dragOffset = max(-76, value.translation.width)
+                    dragOffset = max(-74, value.translation.width)
                 }
             }
             .onEnded { value in
                 guard canDelete else { return }
                 withAnimation(.spring(duration: 0.25)) {
-                    if value.translation.width < -52 {
-                        dragOffset = -72
-                    } else {
-                        dragOffset = 0
-                    }
+                    dragOffset = value.translation.width < -48 ? -68 : 0
                 }
             }
     }
@@ -690,37 +706,55 @@ private struct LoggedSetRow: View {
 
     private func syncWeightText() {
         let display = UnitConverter.displayWeight(loggedSet.weightKg, in: preferences.weightUnit)
-        if display <= 0 {
-            weightText = ""
-        } else {
-            weightText = formatCompactNumber(display)
-        }
+        weightText = display <= 0 ? "" : formatCompactNumber(display)
     }
 
     private func syncRepsText() {
         repsText = loggedSet.actualReps > 0 ? "\(loggedSet.actualReps)" : ""
     }
 
-    private func commitWeight(raw: String? = nil) {
+    private func flushPendingEdits(save: Bool) {
+        commitWeight(save: false)
+        commitReps(save: false)
+        if save {
+            WorkoutSessionService.saveContext(modelContext)
+        }
+    }
+
+    private func commitWeight(raw: String? = nil, save: Bool) {
         let cleaned = (raw ?? weightText)
             .replacingOccurrences(of: ",", with: ".")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.isEmpty {
-            loggedSet.weightKg = 0
+            if loggedSet.weightKg != 0 {
+                loggedSet.weightKg = 0
+            }
         } else if let value = Double(cleaned), value.isFinite, value >= 0 {
-            loggedSet.weightKg = UnitConverter.storageKg(value, from: preferences.weightUnit)
+            let kg = UnitConverter.storageKg(value, from: preferences.weightUnit)
+            if abs(loggedSet.weightKg - kg) > 0.0001 {
+                loggedSet.weightKg = kg
+            }
         }
-        WorkoutSessionService.saveContext(modelContext)
+        if save {
+            WorkoutSessionService.saveContext(modelContext)
+        }
     }
 
-    private func commitReps(raw: String? = nil) {
+    private func commitReps(raw: String? = nil, save: Bool) {
         let cleaned = (raw ?? repsText).trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.isEmpty {
-            loggedSet.actualReps = 0
+            if loggedSet.actualReps != 0 {
+                loggedSet.actualReps = 0
+            }
         } else if let value = Int(cleaned), value >= 0 {
-            loggedSet.actualReps = min(999, value)
+            let clamped = min(999, value)
+            if loggedSet.actualReps != clamped {
+                loggedSet.actualReps = clamped
+            }
         }
-        WorkoutSessionService.saveContext(modelContext)
+        if save {
+            WorkoutSessionService.saveContext(modelContext)
+        }
     }
 
     private func formatCompactNumber(_ value: Double) -> String {
@@ -733,7 +767,8 @@ private struct LoggedSetRow: View {
     }
 }
 
-/// Sheet to customize an exercise's auto-rest duration during an active workout.
+// MARK: - Exercise Rest Duration Sheet
+
 private struct ExerciseRestDurationSheet: View {
     let exercise: SessionExercise
     let preferences: AppPreferences
@@ -748,7 +783,7 @@ private struct ExerciseRestDurationSheet: View {
             VStack(spacing: IronlineTheme.spacingXL) {
                 VStack(spacing: 6) {
                     Text(exercise.exerciseNameSnapshot)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(IronlineTheme.textSecondary)
                     Text(exercise.restSeconds == 0 ? "Off" : UnitConverter.formatCountdown(exercise.restSeconds))
                         .font(IronlineTheme.heroNumber(52))
@@ -756,7 +791,10 @@ private struct ExerciseRestDurationSheet: View {
                 }
                 .padding(.top, IronlineTheme.spacingM)
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: IronlineTheme.spacingS) {
+                LazyVGrid(
+                    columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                    spacing: IronlineTheme.spacingS
+                ) {
                     ForEach(presets, id: \.self) { seconds in
                         let isSelected = exercise.restSeconds == seconds
                         Button {
@@ -766,13 +804,13 @@ private struct ExerciseRestDurationSheet: View {
                             dismiss()
                         } label: {
                             Text(seconds == 0 ? "Off" : (seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds)s"))
-                                .font(.system(size: 15, weight: .bold, design: .rounded).monospacedDigit())
+                                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                                 .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 48)
+                                .frame(height: 46)
                                 .background(
                                     isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated,
-                                    in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
+                                    in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -791,17 +829,17 @@ private struct ExerciseRestDurationSheet: View {
                     step: 15
                 ) {
                     Text("Fine tune (±15s)")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(IronlineTheme.textPrimary)
                 }
                 .padding(IronlineTheme.spacingM)
-                .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
+                .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
 
                 Spacer()
             }
             .padding(IronlineTheme.spacingL)
             .background(IronlineTheme.background.ignoresSafeArea())
-            .navigationTitle("Exercise Rest Timer")
+            .navigationTitle("Rest Duration")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -818,7 +856,8 @@ private struct ExerciseRestDurationSheet: View {
     }
 }
 
-/// Simple focused note editor sheet for an exercise.
+// MARK: - Exercise Note Sheet
+
 private struct ExerciseNoteSheet: View {
     let title: String
     @Binding var note: String
@@ -830,18 +869,14 @@ private struct ExerciseNoteSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(IronlineTheme.textSecondary)
 
                 TextEditor(text: $note)
                     .scrollContentBackground(.hidden)
                     .padding(IronlineTheme.spacingM)
                     .frame(minHeight: 140)
-                    .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                            .stroke(IronlineTheme.border, lineWidth: 1)
-                    )
+                    .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
                     .foregroundStyle(IronlineTheme.textPrimary)
 
                 Spacer()
@@ -862,7 +897,7 @@ private struct ExerciseNoteSheet: View {
                         onSave()
                         dismiss()
                     }
-                    .fontWeight(.bold)
+                    .fontWeight(.semibold)
                     .foregroundStyle(IronlineTheme.accent)
                 }
             }
