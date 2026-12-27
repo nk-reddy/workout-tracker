@@ -284,7 +284,15 @@ public final class WorkoutSession {
     }
 
     public func durationSeconds(at now: Date = Date()) -> Int {
-        let end = finishedAt ?? now
+        let end: Date
+        if let finishedAt {
+            end = finishedAt
+        } else if status == .completed {
+            let lastCompleted = exercises.flatMap(\.sets).compactMap(\.completedAt).max()
+            end = lastCompleted ?? startedAt
+        } else {
+            end = now
+        }
         return max(0, Int(end.timeIntervalSince(startedAt)))
     }
 
@@ -361,12 +369,7 @@ public final class SessionExercise {
     }
 
     public var sortedSets: [LoggedSet] {
-        sets.sorted { lhs, rhs in
-            let lhsWarmup = lhs.setType == .warmup
-            let rhsWarmup = rhs.setType == .warmup
-            if lhsWarmup != rhsWarmup { return lhsWarmup }
-            return lhs.setNumber < rhs.setNumber
-        }
+        sets.sorted { $0.setNumber < $1.setNumber }
     }
 
     public var completedSetCount: Int {

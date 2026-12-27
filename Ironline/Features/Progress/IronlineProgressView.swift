@@ -59,23 +59,19 @@ public struct IronlineProgressView: View {
         preferences.weightUnit
     }
 
-    private var prSummaries: [ExercisePRSummary] {
-        AnalyticsEngine.exercisePRSummaries(from: completedSessions)
-    }
-
-    private var filteredExercises: [ExercisePRSummary] {
+    private func filteredExercises(from summaries: [ExercisePRSummary]) -> [ExercisePRSummary] {
         let query = activeSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return prSummaries }
-        return prSummaries.filter {
+        guard !query.isEmpty else { return summaries }
+        return summaries.filter {
             $0.exerciseName.localizedCaseInsensitiveContains(query) ||
             $0.muscleGroup.rawValue.localizedCaseInsensitiveContains(query) ||
             $0.equipment.rawValue.localizedCaseInsensitiveContains(query)
         }
     }
 
-    private var recentPRs: [ExercisePRSummary] {
+    private func recentPRs(from summaries: [ExercisePRSummary]) -> [ExercisePRSummary] {
         Array(
-            prSummaries
+            summaries
                 .sorted { $0.heaviestWeightDate > $1.heaviestWeightDate }
                 .prefix(6)
         )
@@ -87,6 +83,18 @@ public struct IronlineProgressView: View {
                 exTotal + exercise.sets.reduce(0) { $0 + $1.achievedPRTypes.count }
             }
         }
+    }
+
+    private var prExerciseIDs: Set<UUID> {
+        var ids: Set<UUID> = []
+        for session in completedSessions {
+            for exercise in session.exercises {
+                if exercise.sets.contains(where: { !$0.achievedPRTypes.isEmpty }) {
+                    ids.insert(exercise.exerciseID)
+                }
+            }
+        }
+        return ids
     }
 
     private var consistencyPoints: [PeriodConsistencyPoint] {
@@ -107,6 +115,10 @@ public struct IronlineProgressView: View {
     }
 
     public var body: some View {
+        let summaries = completedSessions.isEmpty ? [] : AnalyticsEngine.exercisePRSummaries(from: completedSessions)
+        let recent = recentPRs(from: summaries)
+        let achievedPRExerciseIDs = completedSessions.isEmpty ? Set<UUID>() : prExerciseIDs
+
         let scrollContent = ScrollView {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
                 if completedSessions.isEmpty {
@@ -118,11 +130,15 @@ public struct IronlineProgressView: View {
 
                     muscleGroupChartSection
 
-                    if !recentPRs.isEmpty {
-                        personalRecordsSection
+                    if summaries.count > 1 && !recent.isEmpty {
+                        personalRecordsSection(recent: recent)
                     }
 
-                    exerciseDirectorySection
+                    exerciseDirectorySection(
+                        summaries: summaries,
+                        showInlinePRDetail: summaries.count == 1,
+                        achievedPRExerciseIDs: achievedPRExerciseIDs
+                    )
                 }
             }
             .padding(.top, embedded ? IronlineTheme.spacingXS : IronlineTheme.spacingS)
@@ -168,7 +184,7 @@ public struct IronlineProgressView: View {
                 summaryDivider
                 summaryMetric(
                     label: "Records",
-                    value: "\(prSummaries.count)"
+                    value: "\(totalPRCount)"
                 )
             }
             .padding(.horizontal, IronlineTheme.spacingL)
@@ -294,7 +310,8 @@ public struct IronlineProgressView: View {
 
     private var muscleGroupChartSection: some View {
         let visibleMuscles = Array(muscleVolumes.prefix(8))
-        let maxSets = max(1, visibleMuscles.map(\.totalSets).max() ?? 1)
+        let maxSets = visibleMuscles.map(\.totalSets).max() ?? 0
+        let scaleMax = max(10, maxSets)
 
         return VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
             HStack(alignment: .center) {
@@ -334,7 +351,7 @@ public struct IronlineProgressView: View {
                 } else {
                     VStack(spacing: IronlineTheme.spacingM) {
                         ForEach(visibleMuscles) { item in
-                            muscleBarRow(item: item, maxSets: maxSets)
+                            muscleBarRow(item: item, maxSets: scaleMax)
                         }
                     }
                     .padding(.vertical, 2)
@@ -389,7 +406,7 @@ public struct IronlineProgressView: View {
 
     // MARK: - Personal Records Hairline List
 
-    private var personalRecordsSection: some View {
+    private func personalRecordsSection(recent: [ExercisePRSummary]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Personal records")
                 .font(.subheadline.weight(.semibold))
@@ -397,7 +414,7 @@ public struct IronlineProgressView: View {
                 .padding(.horizontal, IronlineTheme.spacingL)
                 .padding(.bottom, IronlineTheme.spacingXS)
 
-            ForEach(Array(recentPRs.enumerated()), id: \.element.id) { index, summary in
+            ForEach(Array(recent.enumerated()), id: \.element.id) { index, summary in
                 NavigationLink {
                     ExerciseProgressView(exerciseID: summary.exerciseID, exerciseName: summary.exerciseName)
                 } label: {
@@ -423,7 +440,7 @@ public struct IronlineProgressView: View {
                             Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
                                 .font(IronlineTheme.tabularBody(.semibold))
                                 .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("e1RM \(Int(UnitConverter.displayWeight(summary.bestEstimatedOneRMKg, in: unit).rounded())) \(unit.symbol)")
+                            Text("e1RM \(UnitConverter.formatVolume(summary.bestEstimatedOneRMKg, unit: unit, compact: true))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }
@@ -438,7 +455,7 @@ public struct IronlineProgressView: View {
                 }
                 .buttonStyle(.plain)
 
-                if index < recentPRs.count - 1 {
+                if index < recent.count - 1 {
                     HairlineDivider(leadingInset: IronlineTheme.spacingL + 30)
                 }
             }
@@ -449,8 +466,14 @@ public struct IronlineProgressView: View {
 
     // MARK: - Exercise Progression Hairline List
 
-    private var exerciseDirectorySection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func exerciseDirectorySection(
+        summaries: [ExercisePRSummary],
+        showInlinePRDetail: Bool,
+        achievedPRExerciseIDs: Set<UUID>
+    ) -> some View {
+        let filtered = filteredExercises(from: summaries)
+
+        return VStack(alignment: .leading, spacing: 0) {
             Text("Exercise progression")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(IronlineTheme.textPrimary)
@@ -491,7 +514,7 @@ public struct IronlineProgressView: View {
                 .padding(.vertical, IronlineTheme.spacingS)
             }
 
-            if filteredExercises.isEmpty {
+            if filtered.isEmpty {
                 Text("No exercises match \"\(activeSearchText)\".")
                     .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
@@ -499,16 +522,23 @@ public struct IronlineProgressView: View {
                     .padding(.vertical, IronlineTheme.spacingL)
                     .padding(.horizontal, IronlineTheme.spacingL)
             } else {
-                ForEach(Array(filteredExercises.enumerated()), id: \.element.id) { index, summary in
+                ForEach(Array(filtered.enumerated()), id: \.element.id) { index, summary in
                     NavigationLink {
                         ExerciseProgressView(exerciseID: summary.exerciseID, exerciseName: summary.exerciseName)
                     } label: {
                         HStack(spacing: IronlineTheme.spacingM) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(summary.exerciseName)
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                                    .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(summary.exerciseName)
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(IronlineTheme.textPrimary)
+                                        .lineLimit(1)
+                                    if showInlinePRDetail && achievedPRExerciseIDs.contains(summary.exerciseID) {
+                                        Image(systemName: "trophy.fill")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(IronlineTheme.accent)
+                                    }
+                                }
                                 Text("\(summary.muscleGroup.shortName) · \(summary.equipment.rawValue) · \(summary.totalCompletedSets) sets")
                                     .font(.caption)
                                     .foregroundStyle(IronlineTheme.textSecondary)
@@ -517,9 +547,16 @@ public struct IronlineProgressView: View {
 
                             Spacer(minLength: IronlineTheme.spacingS)
 
-                            Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
-                                .font(IronlineTheme.tabularBody(.semibold))
-                                .foregroundStyle(IronlineTheme.textPrimary)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true))
+                                    .font(IronlineTheme.tabularBody(.semibold))
+                                    .foregroundStyle(IronlineTheme.textPrimary)
+                                if showInlinePRDetail && summary.bestEstimatedOneRMKg > 0 {
+                                    Text("e1RM \(UnitConverter.formatVolume(summary.bestEstimatedOneRMKg, unit: unit, compact: true))")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(IronlineTheme.textTertiary)
+                                }
+                            }
 
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
@@ -531,7 +568,7 @@ public struct IronlineProgressView: View {
                     }
                     .buttonStyle(.plain)
 
-                    if index < filteredExercises.count - 1 {
+                    if index < filtered.count - 1 {
                         HairlineDivider(leadingInset: IronlineTheme.spacingL)
                     }
                 }

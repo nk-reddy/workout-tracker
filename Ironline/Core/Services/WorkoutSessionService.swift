@@ -1,7 +1,13 @@
 import Foundation
 import SwiftData
+#if canImport(os)
+import os
+#endif
 
 public enum WorkoutSessionService {
+    #if canImport(os)
+    private static let logger = Logger(subsystem: "com.ironline.app", category: "WorkoutSessionService")
+    #endif
     public static func activeSession(from sessions: [WorkoutSession]) -> WorkoutSession? {
         sessions
             .filter { $0.status == .active }
@@ -60,7 +66,7 @@ public enum WorkoutSessionService {
             let setCount = max(1, routineExercise.targetSets)
             for setNumber in 1...setCount {
                 let prev = previous[setNumber]
-                let prefillWeight = prev?.weightKg ?? routineExercise.targetWeightKg ?? 0
+                let prefillWeight = routineExercise.targetWeightKg ?? prev?.weightKg ?? 0
                 let prefillReps = prev?.reps ?? routineExercise.targetRepsMax
 
                 let loggedSet = LoggedSet(
@@ -160,30 +166,94 @@ public enum WorkoutSessionService {
         preferences: AppPreferences,
         context: ModelContext
     ) {
-        oldExercise.substitutedFromName = oldExercise.exerciseNameSnapshot
-        oldExercise.exerciseID = newExercise.id
-        oldExercise.exerciseNameSnapshot = newExercise.name
-        oldExercise.muscleGroup = newExercise.muscleGroup
-        oldExercise.equipment = newExercise.equipment
-        oldExercise.restSeconds = newExercise.defaultRestSeconds > 0
-            ? newExercise.defaultRestSeconds
-            : preferences.defaultRestSeconds
-
         let previous = AnalyticsEngine.previousPerformance(
             for: newExercise.id,
             excludingSessionID: oldExercise.session?.id,
             sessions: history
         )
+        let newRestSeconds = newExercise.defaultRestSeconds > 0
+            ? newExercise.defaultRestSeconds
+            : preferences.defaultRestSeconds
 
-        for set in oldExercise.sortedSets where !set.isCompleted {
-            let prev = previous[set.setNumber]
-            set.previousWeightKg = prev?.weightKg
-            set.previousReps = prev?.reps
-            set.weightKg = max(0, prev?.weightKg ?? 0)
-            if let prevReps = prev?.reps {
-                set.actualReps = max(0, prevReps)
+        if oldExercise.sets.contains(where: \.isCompleted) {
+            guard let session = oldExercise.session else {
+                saveContext(context)
+                return
             }
-            set.achievedPRTypes = []
+
+            let uncompletedSets = oldExercise.sortedSets.filter { !$0.isCompleted }
+            guard !uncompletedSets.isEmpty else {
+                saveContext(context)
+                return
+            }
+            oldExercise.sets.removeAll { !$0.isCompleted }
+
+            let replacement = SessionExercise(
+                exerciseID: newExercise.id,
+                exerciseNameSnapshot: newExercise.name,
+                muscleGroup: newExercise.muscleGroup,
+                equipment: newExercise.equipment,
+                sortOrder: oldExercise.sortOrder + 1,
+                restSeconds: newRestSeconds,
+                notes: oldExercise.notes,
+                substitutedFromName: oldExercise.exerciseNameSnapshot,
+                session: session
+            )
+            context.insert(replacement)
+
+            var workingOrdinal = 0
+            for (index, set) in uncompletedSets.enumerated() {
+                set.sessionExercise = replacement
+                set.setNumber = index + 1
+                set.achievedPRTypes = []
+                if set.setType == .warmup {
+                    set.previousWeightKg = nil
+                    set.previousReps = nil
+                } else {
+                    workingOrdinal += 1
+                    let prev = previous[workingOrdinal]
+                    set.previousWeightKg = prev?.weightKg
+                    set.previousReps = prev?.reps
+                    set.weightKg = max(0, prev?.weightKg ?? 0)
+                    if let prevReps = prev?.reps {
+                        set.actualReps = max(0, prevReps)
+                    }
+                }
+                replacement.sets.append(set)
+            }
+
+            var ordered = session.sortedExercises
+            let insertionIndex = (ordered.firstIndex(where: { $0.id == oldExercise.id }) ?? (ordered.count - 1)) + 1
+            ordered.insert(replacement, at: insertionIndex)
+            session.exercises.append(replacement)
+            for (idx, item) in ordered.enumerated() {
+                item.sortOrder = idx
+            }
+        } else {
+            oldExercise.substitutedFromName = oldExercise.exerciseNameSnapshot
+            oldExercise.exerciseID = newExercise.id
+            oldExercise.exerciseNameSnapshot = newExercise.name
+            oldExercise.muscleGroup = newExercise.muscleGroup
+            oldExercise.equipment = newExercise.equipment
+            oldExercise.restSeconds = newRestSeconds
+
+            var workingOrdinal = 0
+            for set in oldExercise.sortedSets where !set.isCompleted {
+                set.achievedPRTypes = []
+                if set.setType == .warmup {
+                    set.previousWeightKg = nil
+                    set.previousReps = nil
+                } else {
+                    workingOrdinal += 1
+                    let prev = previous[workingOrdinal]
+                    set.previousWeightKg = prev?.weightKg
+                    set.previousReps = prev?.reps
+                    set.weightKg = max(0, prev?.weightKg ?? 0)
+                    if let prevReps = prev?.reps {
+                        set.actualReps = max(0, prevReps)
+                    }
+                }
+            }
         }
 
         saveContext(context)
@@ -230,7 +300,7 @@ public enum WorkoutSessionService {
     public static func addSet(to exercise: SessionExercise, context: ModelContext) -> LoggedSet {
         let sorted = exercise.sortedSets
         let last = sorted.last
-        let nextNumber = (last?.setNumber ?? 0) + 1
+        let nextNumber = (exercise.sets.map(\.setNumber).max() ?? 0) + 1
         let defaultType: SetType = (last?.setType == .warmup || last == nil) ? .working : (last?.setType ?? .working)
 
         let newSet = LoggedSet(
@@ -504,8 +574,13 @@ public enum WorkoutSessionService {
     }
 
     public static func saveContext(_ context: ModelContext) {
-        if context.hasChanges {
-            try? context.save()
+        guard context.hasChanges else { return }
+        do {
+            try context.save()
+        } catch {
+            #if canImport(os)
+            logger.error("Failed to save ModelContext: \(error.localizedDescription, privacy: .public)")
+            #endif
         }
     }
 }

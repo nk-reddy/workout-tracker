@@ -180,7 +180,12 @@ final class IronlineUITests: XCTestCase {
     }
 
     func testCreateCustomSplitAndWeekdayFreeRoutines() {
-        app.tabBars.buttons["Routines"].tap()
+        let routinesTab = app.tabBars.buttons["Routines"]
+        XCTAssertTrue(routinesTab.waitForExistence(timeout: 5))
+        routinesTab.tap()
+        if !app.navigationBars["Routines"].waitForExistence(timeout: 3) {
+            routinesTab.tap()
+        }
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 5))
 
         let createBtn = app.buttons["routines.createSplit"].firstMatch

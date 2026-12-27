@@ -143,9 +143,10 @@ func registerWorkoutPersistenceTests(_ runner: TestRunner) {
         let sorted = session.sortedExercises
         try assertEqual(sorted.count, 2)
 
-        // Bench should prefill from previous completed workout (82.5 kg, previous reps 9/8)
+        // Bench has explicit routine targetWeightKg (60 kg), which takes precedence over prior weight (82.5 kg),
+        // while preserving previous performance (82.5 kg x 9) for reference.
         let benchSets = sorted[0].sortedSets
-        try assertApprox(benchSets[0].weightKg, 82.5)
+        try assertApprox(benchSets[0].weightKg, 60.0)
         try assertEqual(benchSets[0].previousWeightKg, 82.5)
         try assertEqual(benchSets[0].previousReps, 9)
 

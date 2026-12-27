@@ -132,17 +132,30 @@ public struct RoutineDayEditorView: View {
                         .listRowBackground(IronlineTheme.surface)
                     }
                 } header: {
-                    HStack {
+                    HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
                         Text("Exercises (\(sortedExercises.count))")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(IronlineTheme.textSecondary)
                             .textCase(nil)
-                        Spacer()
                         if !sortedExercises.isEmpty {
-                            Text("\(totalTargetSets) \(totalTargetSets == 1 ? "set" : "sets")")
+                            Text("· \(totalTargetSets) \(totalTargetSets == 1 ? "set" : "sets")")
                                 .font(.caption)
                                 .foregroundStyle(IronlineTheme.textTertiary)
                                 .textCase(nil)
+                        }
+                        Spacer(minLength: IronlineTheme.spacingS)
+                        if !sortedExercises.isEmpty && !isReordering {
+                            Button("Reorder") {
+                                HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                                withAnimation {
+                                    isReordering = true
+                                }
+                            }
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(IronlineTheme.accent)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .textCase(nil)
                         }
                     }
                 }
@@ -157,20 +170,22 @@ public struct RoutineDayEditorView: View {
         .navigationTitle(day.name.isEmpty ? "Routine" : day.name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         #endif
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if !sortedExercises.isEmpty {
-                    Button(isReordering ? "Done" : "Reorder") {
+            if isReordering {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Done") {
                         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                         withAnimation {
-                            isReordering.toggle()
+                            isReordering = false
                         }
                     }
+                    .fontWeight(.semibold)
                     .tint(IronlineTheme.accent)
                 }
-
-                if let onStartWorkout, !isReordering {
+            } else if let onStartWorkout {
+                ToolbarItem(placement: .primaryAction) {
                     Button {
                         HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
                         onStartWorkout(day)
@@ -374,8 +389,23 @@ private struct RoutineExerciseConfigSheet: View {
     @State private var notes: String
     @State private var showDeleteConfirm = false
 
+    private struct RepPreset: Identifiable {
+        let min: Int
+        let max: Int
+        var id: String { "\(min)-\(max)" }
+    }
+
     private let setPresets = [2, 3, 4, 5]
-    private let repPresets: [(Int, Int)] = [(5, 5), (6, 6), (5, 8), (8, 12), (10, 15), (12, 15), (15, 20)]
+    private let repPresets: [RepPreset] = [
+        RepPreset(min: 3, max: 5),
+        RepPreset(min: 5, max: 5),
+        RepPreset(min: 6, max: 6),
+        RepPreset(min: 6, max: 8),
+        RepPreset(min: 8, max: 10),
+        RepPreset(min: 8, max: 12),
+        RepPreset(min: 10, max: 15),
+        RepPreset(min: 12, max: 15)
+    ]
     private let restPresets = [30, 60, 90, 120, 150, 180]
 
     init(
@@ -478,13 +508,13 @@ private struct RoutineExerciseConfigSheet: View {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(repPresets, id: \.0) { minRep, maxRep in
-                                let selected = targetRepsMin == minRep && targetRepsMax == maxRep
-                                let label = minRep == maxRep ? "\(minRep)" : "\(minRep)–\(maxRep)"
+                            ForEach(repPresets) { preset in
+                                let selected = targetRepsMin == preset.min && targetRepsMax == preset.max
+                                let label = preset.min == preset.max ? "\(preset.min)" : "\(preset.min)–\(preset.max)"
                                 Button {
                                     HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                                    targetRepsMin = minRep
-                                    targetRepsMax = maxRep
+                                    targetRepsMin = preset.min
+                                    targetRepsMax = preset.max
                                 } label: {
                                     Text(label)
                                         .font(IronlineTheme.captionLabel)

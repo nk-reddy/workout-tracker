@@ -111,6 +111,54 @@ public struct SessionComparison: Equatable, Sendable {
 
 public enum AnalyticsEngine {
     private static let prEpsilon: Double = 0.0001
+    private static let formatterLock = NSLock()
+    private static let weekLabelFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "M/d"
+        return formatter
+    }()
+    private static let monthLabelFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM"
+        return formatter
+    }()
+
+    private struct InternalPriorRecords {
+        var core = ExercisePriorRecords()
+        var maxWeightByReps: [Int: Double] = [:]
+
+        mutating func record(_ set: LoggedSet) {
+            guard set.isCompleted, set.setType != .warmup, set.actualReps > 0 else { return }
+            core.hasPriorHistory = true
+            if set.weightKg > core.heaviestWeightKg {
+                core.heaviestWeightKg = set.weightKg
+            }
+            let e1rm = set.estimatedOneRMKg
+            if e1rm > core.bestEstimatedOneRMKg {
+                core.bestEstimatedOneRMKg = e1rm
+            }
+            if set.setType != .dropSet, set.actualReps > core.maxReps {
+                core.maxReps = set.actualReps
+            }
+            let vol = set.volumeKg
+            if vol > core.bestSetVolumeKg {
+                core.bestSetVolumeKg = vol
+            }
+            if set.weightKg > (maxWeightByReps[set.actualReps] ?? 0) {
+                maxWeightByReps[set.actualReps] = set.weightKg
+            }
+        }
+
+        func priorBestWeightAtOrAbove(reps: Int) -> Double {
+            var best: Double = 0
+            for (r, weight) in maxWeightByReps where r >= reps && weight > best {
+                best = weight
+            }
+            return best
+        }
+    }
 
     public static func previousPerformance(
         for exerciseID: UUID,
@@ -148,33 +196,20 @@ public enum AnalyticsEngine {
     public static func bestPriorRecords(
         for exerciseID: UUID,
         excludingSessionID: UUID? = nil,
+        beforeDate: Date? = nil,
         sessions: [WorkoutSession]
     ) -> ExercisePriorRecords {
-        var records = ExercisePriorRecords()
+        var records = InternalPriorRecords()
 
-        for session in completedSessions(from: sessions, excluding: excludingSessionID) {
+        for session in completedSessions(from: sessions, excluding: excludingSessionID, beforeDate: beforeDate) {
             for exercise in session.exercises where exercise.exerciseID == exerciseID {
-                for set in exercise.sets where set.isCompleted && set.setType != .warmup && set.actualReps > 0 {
-                    records.hasPriorHistory = true
-                    if set.weightKg > records.heaviestWeightKg {
-                        records.heaviestWeightKg = set.weightKg
-                    }
-                    let e1rm = set.estimatedOneRMKg
-                    if e1rm > records.bestEstimatedOneRMKg {
-                        records.bestEstimatedOneRMKg = e1rm
-                    }
-                    if set.actualReps > records.maxReps {
-                        records.maxReps = set.actualReps
-                    }
-                    let vol = set.volumeKg
-                    if vol > records.bestSetVolumeKg {
-                        records.bestSetVolumeKg = vol
-                    }
+                for set in exercise.sets {
+                    records.record(set)
                 }
             }
         }
 
-        return records
+        return records.core
     }
 
     public static func detectPRs(
@@ -186,43 +221,40 @@ public enum AnalyticsEngine {
     ) -> [PRType] {
         guard set.setType != .warmup, set.actualReps > 0 else { return [] }
 
-        var records = bestPriorRecords(
-            for: exerciseID,
-            excludingSessionID: excludingSessionID,
-            sessions: priorCompletedSessions
-        )
+        var records = InternalPriorRecords()
 
-        for earlier in earlierSetsInSession where earlier.id != set.id && earlier.isCompleted && earlier.setType != .warmup && earlier.actualReps > 0 {
-            records.hasPriorHistory = true
-            if earlier.weightKg > records.heaviestWeightKg {
-                records.heaviestWeightKg = earlier.weightKg
-            }
-            let e1rm = earlier.estimatedOneRMKg
-            if e1rm > records.bestEstimatedOneRMKg {
-                records.bestEstimatedOneRMKg = e1rm
-            }
-            if earlier.actualReps > records.maxReps {
-                records.maxReps = earlier.actualReps
-            }
-            let vol = earlier.volumeKg
-            if vol > records.bestSetVolumeKg {
-                records.bestSetVolumeKg = vol
+        for session in completedSessions(from: priorCompletedSessions, excluding: excludingSessionID) {
+            for exercise in session.exercises where exercise.exerciseID == exerciseID {
+                for priorSet in exercise.sets {
+                    records.record(priorSet)
+                }
             }
         }
 
-        guard records.hasPriorHistory else { return [] }
+        for earlier in earlierSetsInSession where earlier.id != set.id {
+            records.record(earlier)
+        }
+
+        return evaluatePRs(for: set, against: records)
+    }
+
+    private static func evaluatePRs(for set: LoggedSet, against records: InternalPriorRecords) -> [PRType] {
+        guard set.setType != .warmup, set.actualReps > 0, records.core.hasPriorHistory else { return [] }
 
         var achieved: [PRType] = []
-        if set.weightKg > 0 && set.weightKg > records.heaviestWeightKg + prEpsilon {
+        if set.weightKg > 0 && set.weightKg > records.core.heaviestWeightKg + prEpsilon {
             achieved.append(.heaviestWeight)
         }
-        if set.estimatedOneRMKg > 0 && set.estimatedOneRMKg > records.bestEstimatedOneRMKg + prEpsilon {
+        if set.estimatedOneRMKg > 0 && set.estimatedOneRMKg > records.core.bestEstimatedOneRMKg + prEpsilon {
             achieved.append(.estimatedOneRM)
         }
-        if set.actualReps > records.maxReps {
-            achieved.append(.maxReps)
+        if set.setType != .dropSet && set.actualReps > records.core.maxReps {
+            let priorBestWeightAtOrAbove = records.priorBestWeightAtOrAbove(reps: set.actualReps)
+            if set.weightKg == 0 || set.weightKg >= priorBestWeightAtOrAbove {
+                achieved.append(.maxReps)
+            }
         }
-        if set.volumeKg > 0 && set.volumeKg > records.bestSetVolumeKg + prEpsilon {
+        if set.volumeKg > 0 && set.volumeKg > records.core.bestSetVolumeKg + prEpsilon {
             achieved.append(.bestVolume)
         }
         return achieved
@@ -233,17 +265,30 @@ public enum AnalyticsEngine {
         for session: WorkoutSession,
         history: [WorkoutSession]
     ) -> [PRType] {
-        let priorSessions = completedSessions(from: history, excluding: session.id)
+        let targetDate = sessionDate(session)
+        let priorSessions = completedSessions(from: history, excluding: session.id, beforeDate: targetDate)
         var discovered: [PRType] = []
-        var earlierByExercise: [UUID: [LoggedSet]] = [:]
 
         var allPairs: [(exerciseID: UUID, sortOrder: Int, set: LoggedSet)] = []
+        var exerciseIDs: Set<UUID> = []
         for exercise in session.exercises {
             for set in exercise.sortedSets {
                 if !set.isCompleted || set.setType == .warmup || set.actualReps <= 0 {
                     set.achievedPRTypes = []
                 } else {
                     allPairs.append((exerciseID: exercise.exerciseID, sortOrder: exercise.sortOrder, set: set))
+                    exerciseIDs.insert(exercise.exerciseID)
+                }
+            }
+        }
+
+        guard !allPairs.isEmpty else { return [] }
+
+        var recordsByExercise: [UUID: InternalPriorRecords] = [:]
+        for priorSession in priorSessions {
+            for exercise in priorSession.exercises where exerciseIDs.contains(exercise.exerciseID) {
+                for set in exercise.sets {
+                    recordsByExercise[exercise.exerciseID, default: InternalPriorRecords()].record(set)
                 }
             }
         }
@@ -257,25 +302,30 @@ public enum AnalyticsEngine {
         }
 
         for pair in allPairs {
-            let earlier = earlierByExercise[pair.exerciseID] ?? []
-            let prs = detectPRs(
-                for: pair.set,
-                exerciseID: pair.exerciseID,
-                excludingSessionID: session.id,
-                priorCompletedSessions: priorSessions,
-                earlierSetsInSession: earlier
-            )
+            var records = recordsByExercise[pair.exerciseID] ?? InternalPriorRecords()
+            let prs = evaluatePRs(for: pair.set, against: records)
             pair.set.achievedPRTypes = prs
             for pr in prs where !discovered.contains(pr) {
                 discovered.append(pr)
             }
-            earlierByExercise[pair.exerciseID, default: []].append(pair.set)
+            records.record(pair.set)
+            recordsByExercise[pair.exerciseID] = records
         }
 
         return discovered
     }
 
-    public static func exercisePRSummaries(from sessions: [WorkoutSession]) -> [ExercisePRSummary] {
+    public static func exercisePRSummary(
+        for exerciseID: UUID,
+        from sessions: [WorkoutSession]
+    ) -> ExercisePRSummary? {
+        exercisePRSummaries(from: sessions, matchingExerciseID: exerciseID).first
+    }
+
+    public static func exercisePRSummaries(
+        from sessions: [WorkoutSession],
+        matchingExerciseID: UUID? = nil
+    ) -> [ExercisePRSummary] {
         struct Accumulator {
             var exerciseID: UUID
             var exerciseName: String
@@ -303,6 +353,7 @@ public enum AnalyticsEngine {
             var perExerciseSessionVolume: [UUID: Double] = [:]
 
             for exercise in session.exercises {
+                if let targetID = matchingExerciseID, exercise.exerciseID != targetID { continue }
                 let validSets = exercise.sets.filter { $0.isCompleted && $0.setType != .warmup && $0.actualReps > 0 }
                 guard !validSets.isEmpty else { continue }
 
@@ -325,24 +376,26 @@ public enum AnalyticsEngine {
                     let setVol = set.volumeKg
                     perExerciseSessionVolume[exercise.exerciseID, default: 0] += setVol
 
-                    if set.weightKg > acc.heaviestWeightKg || (abs(set.weightKg - acc.heaviestWeightKg) <= prEpsilon && date > acc.heaviestWeightDate) {
+                    if set.weightKg > acc.heaviestWeightKg + prEpsilon || (abs(set.weightKg - acc.heaviestWeightKg) <= prEpsilon && date > acc.heaviestWeightDate) {
                         acc.heaviestWeightKg = set.weightKg
                         acc.heaviestWeightDate = date
                     }
 
                     let e1rm = set.estimatedOneRMKg
-                    if e1rm > acc.bestEstimatedOneRMKg || (abs(e1rm - acc.bestEstimatedOneRMKg) <= prEpsilon && date > acc.bestEstimatedOneRMDate) {
+                    if e1rm > acc.bestEstimatedOneRMKg + prEpsilon || (abs(e1rm - acc.bestEstimatedOneRMKg) <= prEpsilon && date > acc.bestEstimatedOneRMDate) {
                         acc.bestEstimatedOneRMKg = e1rm
                         acc.bestEstimatedOneRMDate = date
                     }
 
-                    if set.actualReps > acc.maxReps || (set.actualReps == acc.maxReps && set.weightKg > acc.maxRepsWeightKg) {
-                        acc.maxReps = set.actualReps
-                        acc.maxRepsWeightKg = set.weightKg
-                        acc.maxRepsDate = date
+                    if set.setType != .dropSet {
+                        if set.actualReps > acc.maxReps || (set.actualReps == acc.maxReps && set.weightKg > acc.maxRepsWeightKg + prEpsilon) {
+                            acc.maxReps = set.actualReps
+                            acc.maxRepsWeightKg = set.weightKg
+                            acc.maxRepsDate = date
+                        }
                     }
 
-                    if setVol > acc.bestSetVolumeKg || (abs(setVol - acc.bestSetVolumeKg) <= prEpsilon && date > acc.bestSetVolumeDate) {
+                    if setVol > acc.bestSetVolumeKg + prEpsilon || (abs(setVol - acc.bestSetVolumeKg) <= prEpsilon && date > acc.bestSetVolumeDate) {
                         acc.bestSetVolumeKg = setVol
                         acc.bestSetVolumeDate = date
                     }
@@ -353,7 +406,7 @@ public enum AnalyticsEngine {
 
             for (exerciseID, sessionVolume) in perExerciseSessionVolume {
                 guard var acc = map[exerciseID] else { continue }
-                if sessionVolume > acc.bestSessionVolumeKg || (abs(sessionVolume - acc.bestSessionVolumeKg) <= prEpsilon && date > acc.bestSessionVolumeDate) {
+                if sessionVolume > acc.bestSessionVolumeKg + prEpsilon || (abs(sessionVolume - acc.bestSessionVolumeKg) <= prEpsilon && date > acc.bestSessionVolumeDate) {
                     acc.bestSessionVolumeKg = sessionVolume
                     acc.bestSessionVolumeDate = date
                     map[exerciseID] = acc
@@ -482,32 +535,43 @@ public enum AnalyticsEngine {
         let count = max(1, weeks)
         let currentWeekInterval = calendar.dateInterval(of: .weekOfYear, for: now)
         let currentWeekStart = currentWeekInterval?.start ?? calendar.startOfDay(for: now)
-        let completed = completedSessions(from: sessions)
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.dateFormat = "M/d"
+        var bucketStarts: [Date] = []
+        bucketStarts.reserveCapacity(count)
+        for offset in (0..<count).reversed() {
+            if let start = calendar.date(byAdding: .weekOfYear, value: -offset, to: currentWeekStart) {
+                bucketStarts.append(start)
+            }
+        }
+        guard let earliestStart = bucketStarts.first,
+              let latestEnd = calendar.date(byAdding: .weekOfYear, value: 1, to: currentWeekStart) else {
+            return []
+        }
 
-        return (0..<count).reversed().compactMap { offset -> PeriodConsistencyPoint? in
-            guard let start = calendar.date(byAdding: .weekOfYear, value: -offset, to: currentWeekStart),
-                  let end = calendar.date(byAdding: .weekOfYear, value: 1, to: start) else {
-                return nil
+        var statsByStart: [Date: (count: Int, volume: Double, duration: Int)] = [:]
+        for session in completedSessions(from: sessions) {
+            let date = sessionDate(session)
+            guard date >= earliestStart && date < latestEnd,
+                  let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start else {
+                continue
             }
-            let matching = completed.filter {
-                let date = sessionDate($0)
-                return date >= start && date < end
-            }
-            let totalVolume = matching.reduce(0) { $0 + $1.totalVolumeKg }
-            let totalDuration = matching.reduce(0) { $0 + $1.durationSeconds() }
-            let label = formatter.string(from: start)
+            var entry = statsByStart[start] ?? (0, 0, 0)
+            entry.count += 1
+            entry.volume += session.totalVolumeKg
+            entry.duration += session.durationSeconds()
+            statsByStart[start] = entry
+        }
+
+        return bucketStarts.map { start in
+            let entry = statsByStart[start] ?? (0, 0, 0)
+            let label = formatPeriodLabel(start, formatter: weekLabelFormatter, calendar: calendar)
             return PeriodConsistencyPoint(
                 id: "w-\(Int(start.timeIntervalSince1970))",
                 label: label,
                 periodStart: start,
-                workoutCount: matching.count,
-                totalVolumeKg: totalVolume,
-                totalDurationSeconds: totalDuration
+                workoutCount: entry.count,
+                totalVolumeKg: entry.volume,
+                totalDurationSeconds: entry.duration
             )
         }
     }
@@ -521,34 +585,53 @@ public enum AnalyticsEngine {
         let count = max(1, months)
         let currentMonthInterval = calendar.dateInterval(of: .month, for: now)
         let currentMonthStart = currentMonthInterval?.start ?? calendar.startOfDay(for: now)
-        let completed = completedSessions(from: sessions)
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.dateFormat = "MMM"
+        var bucketStarts: [Date] = []
+        bucketStarts.reserveCapacity(count)
+        for offset in (0..<count).reversed() {
+            if let start = calendar.date(byAdding: .month, value: -offset, to: currentMonthStart) {
+                bucketStarts.append(start)
+            }
+        }
+        guard let earliestStart = bucketStarts.first,
+              let latestEnd = calendar.date(byAdding: .month, value: 1, to: currentMonthStart) else {
+            return []
+        }
 
-        return (0..<count).reversed().compactMap { offset -> PeriodConsistencyPoint? in
-            guard let start = calendar.date(byAdding: .month, value: -offset, to: currentMonthStart),
-                  let end = calendar.date(byAdding: .month, value: 1, to: start) else {
-                return nil
+        var statsByStart: [Date: (count: Int, volume: Double, duration: Int)] = [:]
+        for session in completedSessions(from: sessions) {
+            let date = sessionDate(session)
+            guard date >= earliestStart && date < latestEnd,
+                  let start = calendar.dateInterval(of: .month, for: date)?.start else {
+                continue
             }
-            let matching = completed.filter {
-                let date = sessionDate($0)
-                return date >= start && date < end
-            }
-            let totalVolume = matching.reduce(0) { $0 + $1.totalVolumeKg }
-            let totalDuration = matching.reduce(0) { $0 + $1.durationSeconds() }
-            let label = formatter.string(from: start)
+            var entry = statsByStart[start] ?? (0, 0, 0)
+            entry.count += 1
+            entry.volume += session.totalVolumeKg
+            entry.duration += session.durationSeconds()
+            statsByStart[start] = entry
+        }
+
+        return bucketStarts.map { start in
+            let entry = statsByStart[start] ?? (0, 0, 0)
+            let label = formatPeriodLabel(start, formatter: monthLabelFormatter, calendar: calendar)
             return PeriodConsistencyPoint(
                 id: "m-\(Int(start.timeIntervalSince1970))",
                 label: label,
                 periodStart: start,
-                workoutCount: matching.count,
-                totalVolumeKg: totalVolume,
-                totalDurationSeconds: totalDuration
+                workoutCount: entry.count,
+                totalVolumeKg: entry.volume,
+                totalDurationSeconds: entry.duration
             )
         }
+    }
+
+    private static func formatPeriodLabel(_ date: Date, formatter: DateFormatter, calendar: Calendar) -> String {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        return formatter.string(from: date)
     }
 
     public static func workoutDayKeys(
@@ -665,9 +748,16 @@ public enum AnalyticsEngine {
 
     private static func completedSessions(
         from sessions: [WorkoutSession],
-        excluding excludedID: UUID? = nil
+        excluding excludedID: UUID? = nil,
+        beforeDate: Date? = nil
     ) -> [WorkoutSession] {
-        sessions.filter { $0.status == .completed && $0.id != excludedID }
+        sessions.filter { session in
+            guard session.status == .completed && session.id != excludedID else { return false }
+            if let beforeDate {
+                return sessionDate(session) < beforeDate
+            }
+            return true
+        }
     }
 
     private static func sessionDate(_ session: WorkoutSession) -> Date {

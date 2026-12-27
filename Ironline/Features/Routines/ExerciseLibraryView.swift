@@ -45,9 +45,15 @@ public struct ExerciseLibraryView: View {
     @State private var customOnly = false
     @State private var selectedExerciseIDs: [UUID] = []
 
+    private enum PendingDetailAction {
+        case edit(Exercise)
+        case delete(Exercise)
+    }
+
     @State private var showingCreateSheet = false
     @State private var editingExercise: Exercise?
     @State private var viewingExercise: Exercise?
+    @State private var pendingDetailAction: PendingDetailAction?
     @State private var exercisePendingDelete: Exercise?
 
     public init(
@@ -173,7 +179,7 @@ public struct ExerciseLibraryView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .contentMargins(.bottom, 104, for: .scrollContent)
+                    .contentMargins(.bottom, mode.isMultiSelect ? 104 : 24, for: .scrollContent)
                 }
             }
 
@@ -184,6 +190,7 @@ public struct ExerciseLibraryView: View {
         .navigationTitle(mode.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(mode.isPicker ? .inline : .large)
+        .toolbar(mode.isPicker ? .automatic : .hidden, for: .tabBar)
         .searchable(
             text: $searchText,
             placement: .navigationBarDrawer(displayMode: .always),
@@ -234,22 +241,27 @@ public struct ExerciseLibraryView: View {
             }
             .presentationDetents([.large])
         }
-        .sheet(item: $viewingExercise) { exercise in
+        .sheet(item: $viewingExercise, onDismiss: {
+            guard let action = pendingDetailAction else { return }
+            pendingDetailAction = nil
+            switch action {
+            case .edit(let exercise):
+                editingExercise = exercise
+            case .delete(let exercise):
+                exercisePendingDelete = exercise
+            }
+        }) { exercise in
             NavigationStack {
                 ExerciseDetailSheet(
                     exercise: exercise,
                     hapticsEnabled: hapticsEnabled,
                     onEdit: exercise.isCustom ? {
+                        pendingDetailAction = .edit(exercise)
                         viewingExercise = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                            editingExercise = exercise
-                        }
                     } : nil,
                     onDelete: exercise.isCustom ? {
+                        pendingDetailAction = .delete(exercise)
                         viewingExercise = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                            exercisePendingDelete = exercise
-                        }
                     } : nil
                 )
             }

@@ -34,11 +34,25 @@ public struct RoutinesView: View {
     }
 
     private var activeSplits: [WorkoutSplit] {
-        splits.filter(\.isActive)
+        let explicit = splits.filter(\.isActive)
+        if !explicit.isEmpty {
+            return explicit
+        }
+        if let fallback = splits
+            .filter({ !$0.sortedDays.isEmpty })
+            .sorted(by: { lhs, rhs in
+                if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+                return lhs.createdAt < rhs.createdAt
+            })
+            .first {
+            return [fallback]
+        }
+        return []
     }
 
     private var otherSplits: [WorkoutSplit] {
-        splits.filter { !$0.isActive }
+        let activeIDs = Set(activeSplits.map(\.id))
+        return splits.filter { !activeIDs.contains($0.id) }
     }
 
     public var body: some View {
@@ -291,23 +305,14 @@ public struct RoutinesView: View {
         let setCount = day.routineExercises.reduce(0) { $0 + $1.targetSets }
         let setLabel = setCount == 1 ? "set" : "sets"
         let subtitle = isUpNext
-            ? "Up next · \(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
+            ? "Next · \(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
             : "\(exerciseCount) \(exerciseLabel) · \(setCount) \(setLabel)"
 
         return HStack(spacing: IronlineTheme.spacingM) {
             Text("\(position)")
-                .font(.subheadline.weight(.medium).monospacedDigit())
-                .foregroundStyle(IronlineTheme.textTertiary)
+                .font(.subheadline.weight(isUpNext ? .semibold : .medium).monospacedDigit())
+                .foregroundStyle(isUpNext ? IronlineTheme.accent : IronlineTheme.textTertiary)
                 .frame(width: 20, alignment: .center)
-                .overlay(alignment: .bottom) {
-                    if isUpNext {
-                        Circle()
-                            .fill(IronlineTheme.accentFill)
-                            .frame(width: 5, height: 5)
-                            .offset(y: 7)
-                            .accessibilityHidden(true)
-                    }
-                }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(day.name)
