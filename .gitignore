@@ -22,3 +22,20 @@ id_ed25519
 
 # OS files
 .DS_Store
+
+# Xcode local state and build artifacts
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.build/
+*.ipa
+*.dSYM.zip
+*.mobileprovision
+
+# Local workout backups / exports (never commit personal data)
+ironline-backup*.json
+ironline-export*.csv
+*workout-backup*.json
+*workout-export*.csv
+
