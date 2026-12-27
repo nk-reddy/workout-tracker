@@ -13,8 +13,7 @@ public struct SettingsView: View {
     @Query private var preferencesList: [AppPreferences]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var allSessions: [WorkoutSession]
 
-    @State private var notificationStatusLabel: String = "Checking..."
-    @State private var notificationIsAuthorized = false
+    @State private var notificationStatus: NotificationPermissionState = .checking
 
     @State private var exportDocument: IronlineExportDocument?
     @State private var exportContentType: UTType = .json
@@ -28,10 +27,16 @@ public struct SettingsView: View {
     @State private var statusAlertTitle = ""
     @State private var statusAlertMessage = ""
     @State private var showStatusAlert = false
-    @State private var cachedJSONShareURL: URL?
-    @State private var cachedCSVShareURL: URL?
 
-    private let restPresets = [30, 60, 90, 120, 150, 180]
+    private enum NotificationPermissionState {
+        case checking
+        case authorized
+        case notDetermined
+        case denied
+        case unavailable
+    }
+
+    private let restPresets = [30, 45, 60, 90, 120, 150, 180, 240, 300]
     private static let maxImportBytes = 50 * 1024 * 1024
 
     public init() {}
@@ -44,6 +49,14 @@ public struct SettingsView: View {
         allSessions.filter { $0.status == .completed }
     }
 
+    private var restTimerOptions: [Int] {
+        let current = preferences.defaultRestSeconds
+        if restPresets.contains(current) {
+            return restPresets
+        }
+        return (restPresets + [current]).sorted()
+    }
+
     private var appVersionString: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
@@ -53,10 +66,9 @@ public struct SettingsView: View {
     public var body: some View {
         NavigationStack {
             Form {
-                unitsAndDefaultsSection
-                appearanceSection
-                workoutExperienceSection
-                dataAndBackupsSection
+                trainingSection
+                feedbackSection
+                dataSection
                 aboutSection
             }
             .scrollContentBackground(.hidden)
@@ -168,7 +180,7 @@ public struct SettingsView: View {
 
     // MARK: - Sections
 
-    private var unitsAndDefaultsSection: some View {
+    private var trainingSection: some View {
         Section {
             Picker("Weight Unit", selection: Binding(
                 get: { preferences.weightUnit },
@@ -179,120 +191,24 @@ public struct SettingsView: View {
                 }
             )) {
                 ForEach(WeightUnit.allCases) { unit in
-                    Text(unit.displayName).tag(unit)
+                    Text(unit.symbol).tag(unit)
                 }
             }
 
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                HStack {
-                    Text("Default Rest Timer")
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                    Spacer()
-                    Text(UnitConverter.formatCountdown(preferences.defaultRestSeconds))
-                        .font(IronlineTheme.tabularBody(.bold))
-                        .foregroundStyle(IronlineTheme.accent)
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: IronlineTheme.spacingS) {
-                        ForEach(restPresets, id: \.self) { seconds in
-                            let selected = preferences.defaultRestSeconds == seconds
-                            Button {
-                                preferences.defaultRestSeconds = seconds
-                                WorkoutSessionService.saveContext(modelContext)
-                                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                            } label: {
-                                Text("\(seconds)s")
-                                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(selected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(selected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                Stepper(
-                    "Adjust (15–300s)",
-                    value: Binding(
-                        get: { preferences.defaultRestSeconds },
-                        set: { newValue in
-                            preferences.defaultRestSeconds = min(300, max(15, newValue))
-                            WorkoutSessionService.saveContext(modelContext)
-                        }
-                    ),
-                    in: 15...300,
-                    step: 15
-                )
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(IronlineTheme.textSecondary)
-            }
-            .padding(.vertical, 4)
-
-            Stepper(
-                value: Binding(
-                    get: { preferences.weeklyWorkoutGoal },
-                    set: { newValue in
-                        preferences.weeklyWorkoutGoal = min(14, max(1, newValue))
-                        WorkoutSessionService.saveContext(modelContext)
-                    }
-                ),
-                in: 1...14
-            ) {
-                HStack {
-                    Text("Weekly Workout Goal")
-                    Spacer()
-                    Text("\(preferences.weeklyWorkoutGoal) / wk")
-                        .font(IronlineTheme.tabularBody(.semibold))
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                }
-            }
-
-            Toggle("Default Target Duration", isOn: Binding(
-                get: { preferences.defaultTargetDurationMinutes != nil },
-                set: { enabled in
-                    preferences.defaultTargetDurationMinutes = enabled ? 60 : nil
+            Picker("Default Rest Timer", selection: Binding(
+                get: { preferences.defaultRestSeconds },
+                set: { newValue in
+                    preferences.defaultRestSeconds = newValue
                     WorkoutSessionService.saveContext(modelContext)
+                    HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                 }
-            ))
-
-            if let targetMinutes = preferences.defaultTargetDurationMinutes {
-                Stepper(
-                    value: Binding(
-                        get: { targetMinutes },
-                        set: { newValue in
-                            preferences.defaultTargetDurationMinutes = min(180, max(20, newValue))
-                            WorkoutSessionService.saveContext(modelContext)
-                        }
-                    ),
-                    in: 20...180,
-                    step: 5
-                ) {
-                    HStack {
-                        Text("Target Session Length")
-                        Spacer()
-                        Text("\(targetMinutes) min")
-                            .font(IronlineTheme.tabularBody(.semibold))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
+            )) {
+                ForEach(restTimerOptions, id: \.self) { seconds in
+                    Text("\(seconds)s").tag(seconds)
                 }
             }
-        } header: {
-            Text("Units & Defaults")
-        } footer: {
-            Text("Weights are stored in kilograms internally, so switching between lb and kg never loses precision.")
-        }
-        .listRowBackground(IronlineTheme.surface)
-    }
 
-    private var appearanceSection: some View {
-        Section("Appearance") {
-            Picker("Theme", selection: Binding(
+            Picker("Appearance", selection: Binding(
                 get: { preferences.themeMode },
                 set: { mode in
                     preferences.themeMode = mode
@@ -304,22 +220,16 @@ public struct SettingsView: View {
                     Text(mode.displayName).tag(mode)
                 }
             }
-            .pickerStyle(.segmented)
-            .padding(.vertical, 2)
+        } header: {
+            Text("Training")
+        } footer: {
+            Text("Weights are stored in kg internally so switching between lb and kg never loses precision.")
         }
         .listRowBackground(IronlineTheme.surface)
     }
 
-    private var workoutExperienceSection: some View {
-        Section("Workout Experience") {
-            Toggle("Keep Screen Awake", isOn: Binding(
-                get: { preferences.keepScreenAwakeDuringWorkout },
-                set: { newValue in
-                    preferences.keepScreenAwakeDuringWorkout = newValue
-                    WorkoutSessionService.saveContext(modelContext)
-                }
-            ))
-
+    private var feedbackSection: some View {
+        Section("Feedback") {
             Toggle("Haptics", isOn: Binding(
                 get: { preferences.hapticsEnabled },
                 set: { newValue in
@@ -331,13 +241,50 @@ public struct SettingsView: View {
                 }
             ))
 
-            Toggle("Timer Sounds", isOn: Binding(
+            Toggle("Timer Sound", isOn: Binding(
                 get: { preferences.soundEnabled },
                 set: { newValue in
                     preferences.soundEnabled = newValue
                     WorkoutSessionService.saveContext(modelContext)
                 }
             ))
+
+            Toggle("Rest Notifications", isOn: Binding(
+                get: { preferences.notificationsEnabled },
+                set: { newValue in
+                    preferences.notificationsEnabled = newValue
+                    WorkoutSessionService.saveContext(modelContext)
+                    if !newValue {
+                        NotificationService.shared.cancelRestTimerNotifications()
+                    } else if notificationStatus == .notDetermined {
+                        Task {
+                            _ = await NotificationService.shared.requestAuthorization()
+                            await refreshNotificationStatus()
+                        }
+                    }
+                }
+            ))
+
+            if preferences.notificationsEnabled && notificationStatus == .notDetermined {
+                Button {
+                    Task {
+                        _ = await NotificationService.shared.requestAuthorization()
+                        await refreshNotificationStatus()
+                    }
+                } label: {
+                    Label("Allow Notifications", systemImage: "bell.badge")
+                        .foregroundStyle(IronlineTheme.accent)
+                }
+            } else if preferences.notificationsEnabled && notificationStatus == .denied {
+                HStack {
+                    Text("Notification Permission")
+                        .foregroundStyle(IronlineTheme.textSecondary)
+                    Spacer()
+                    Text("Denied in Settings")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(IronlineTheme.warning)
+                }
+            }
 
             Toggle("Live Activities", isOn: Binding(
                 get: { preferences.liveActivityEnabled },
@@ -352,127 +299,50 @@ public struct SettingsView: View {
                 }
             ))
 
-            Toggle("Rest Timer Notifications", isOn: Binding(
-                get: { preferences.notificationsEnabled },
+            Toggle("Keep Screen Awake", isOn: Binding(
+                get: { preferences.keepScreenAwakeDuringWorkout },
                 set: { newValue in
-                    preferences.notificationsEnabled = newValue
+                    preferences.keepScreenAwakeDuringWorkout = newValue
                     WorkoutSessionService.saveContext(modelContext)
-                    if !newValue {
-                        NotificationService.shared.cancelRestTimerNotifications()
-                    } else {
-                        Task {
-                            _ = await NotificationService.shared.requestAuthorization()
-                            await refreshNotificationStatus()
-                        }
-                    }
                 }
             ))
-
-            HStack {
-                Text("Notification Permission")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                Spacer()
-                Text(notificationStatusLabel)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(notificationIsAuthorized ? IronlineTheme.success : IronlineTheme.warning)
-            }
-
-            if !notificationIsAuthorized {
-                Button {
-                    Task {
-                        _ = await NotificationService.shared.requestAuthorization()
-                        await refreshNotificationStatus()
-                    }
-                } label: {
-                    Label("Request Notification Permission", systemImage: "bell.badge.fill")
-                        .foregroundStyle(IronlineTheme.accent)
-                }
-            }
         }
         .listRowBackground(IronlineTheme.surface)
     }
 
-    private var dataAndBackupsSection: some View {
+    private var dataSection: some View {
         Section {
             Button {
                 prepareJSONExport()
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Export JSON Backup")
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                        Text("Full exercises, splits, routines, preferences & history")
-                            .font(.system(size: 12))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-                } icon: {
-                    Image(systemName: "arrow.up.doc.fill")
-                        .foregroundStyle(IronlineTheme.accent)
-                }
-            }
-
-            if let shareURL = cachedJSONShareURL {
-                ShareLink(item: shareURL) {
-                    Label("Share JSON Backup", systemImage: "square.and.arrow.up")
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                }
+                Label("Export JSON Backup", systemImage: "arrow.up.doc")
+                    .foregroundStyle(IronlineTheme.textPrimary)
             }
 
             Button {
                 isShowingImporter = true
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Restore JSON Backup")
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                        Text("Import with Merge or Replace confirmation")
-                            .font(.system(size: 12))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-                } icon: {
-                    Image(systemName: "arrow.down.doc.fill")
-                        .foregroundStyle(IronlineTheme.info)
-                }
+                Label("Restore JSON Backup", systemImage: "arrow.down.doc")
+                    .foregroundStyle(IronlineTheme.textPrimary)
             }
 
             Button {
                 prepareCSVExport()
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Export CSV Workout History")
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                        Text("Spreadsheet-ready export in \(preferences.weightUnit.symbol)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-                } icon: {
-                    Image(systemName: "tablecells.fill")
-                        .foregroundStyle(IronlineTheme.success)
-                }
+                Label("Export CSV History", systemImage: "tablecells")
+                    .foregroundStyle(completedSessions.isEmpty ? IronlineTheme.textTertiary : IronlineTheme.textPrimary)
             }
             .disabled(completedSessions.isEmpty)
-
-            if !completedSessions.isEmpty, let csvURL = cachedCSVShareURL {
-                ShareLink(item: csvURL) {
-                    Label("Share CSV History", systemImage: "square.and.arrow.up")
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                }
-            }
         } header: {
-            Text("Data & Backups")
+            Text("Data")
         } footer: {
             Text("\(completedSessions.count) completed \(completedSessions.count == 1 ? "workout" : "workouts") stored locally on this device.")
         }
         .listRowBackground(IronlineTheme.surface)
-        .task(id: "\(completedSessions.count)-\(preferences.weightUnit.rawValue)") {
-            refreshCachedShareURLs()
-        }
     }
 
     private var aboutSection: some View {
-        Section("About Ironline") {
+        Section {
             HStack {
                 Text("Version")
                 Spacer()
@@ -480,18 +350,10 @@ public struct SettingsView: View {
                     .font(IronlineTheme.tabularBody(.medium))
                     .foregroundStyle(IronlineTheme.textSecondary)
             }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Offline & Private by Design", systemImage: "lock.shield.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.accent)
-
-                Text("Ironline keeps 100% of your workouts, routines, and personal records on your iPhone using local storage. No account, no subscriptions, no ads, and zero cloud tracking.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 4)
+        } header: {
+            Text("About")
+        } footer: {
+            Text("Offline & local-only. Ironline stores all workouts, routines, and records on this device with no account or tracking.")
         }
         .listRowBackground(IronlineTheme.surface)
     }
@@ -503,21 +365,16 @@ public struct SettingsView: View {
         let status = await NotificationService.shared.authorizationStatus()
         switch status {
         case .authorized, .provisional, .ephemeral:
-            notificationIsAuthorized = true
-            notificationStatusLabel = "Allowed"
+            notificationStatus = .authorized
         case .denied:
-            notificationIsAuthorized = false
-            notificationStatusLabel = "Denied in Settings"
+            notificationStatus = .denied
         case .notDetermined:
-            notificationIsAuthorized = false
-            notificationStatusLabel = "Not Requested"
+            notificationStatus = .notDetermined
         @unknown default:
-            notificationIsAuthorized = false
-            notificationStatusLabel = "Unknown"
+            notificationStatus = .unavailable
         }
         #else
-        notificationIsAuthorized = false
-        notificationStatusLabel = "Unavailable"
+        notificationStatus = .unavailable
         #endif
     }
 
@@ -547,6 +404,10 @@ public struct SettingsView: View {
         pendingImportData = nil
         do {
             let summary = try BackupService.restoreJSON(data, mode: mode, context: modelContext)
+            if mode == .replace {
+                LiveActivityService.shared.end()
+                NotificationService.shared.cancelRestTimerNotifications()
+            }
             HapticsManager.shared.prAchieved(enabled: preferences.hapticsEnabled)
             presentAlert(
                 title: "Restore Complete",
@@ -555,31 +416,6 @@ public struct SettingsView: View {
         } catch {
             presentAlert(title: "Restore Failed", message: error.localizedDescription)
         }
-    }
-
-    private func refreshCachedShareURLs() {
-        let stamp = timestampStamp()
-        if let jsonData = try? BackupService.exportJSON(context: modelContext) {
-            cachedJSONShareURL = try? temporaryBackupURL(
-                filename: "ironline-backup-\(stamp).json",
-                content: jsonData
-            )
-        }
-        if !completedSessions.isEmpty {
-            let csv = BackupService.exportCSV(sessions: completedSessions, unit: preferences.weightUnit)
-            cachedCSVShareURL = try? temporaryBackupURL(
-                filename: "ironline-history-\(stamp).csv",
-                content: Data(csv.utf8)
-            )
-        } else {
-            cachedCSVShareURL = nil
-        }
-    }
-
-    private func temporaryBackupURL(filename: String, content: Data) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try content.write(to: url, options: .atomic)
-        return url
     }
 
     private func timestampStamp() -> String {

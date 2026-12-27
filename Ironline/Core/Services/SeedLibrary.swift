@@ -996,10 +996,10 @@ public enum SeedLibrary {
             return item
         }
 
-        // Split 1: Push / Pull / Legs (Mon-Sat)
+        // Split 1: Push / Pull / Legs (rotation)
         let ppl = WorkoutSplit(
             name: "Push / Pull / Legs",
-            splitDescription: "Classic 6-day strength and hypertrophy rotation targeting push, pull, and lower body twice weekly.",
+            splitDescription: "Train on your own schedule in a flexible Push, Pull, Legs rotation.",
             isActive: true,
             sortOrder: 0
         )
@@ -1008,24 +1008,24 @@ public enum SeedLibrary {
         let pushDay = WorkoutDay(
             name: "Push",
             notes: "Chest, shoulders, and triceps.",
-            targetDurationMinutes: 60,
-            scheduledWeekdays: [.monday, .thursday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 0,
             split: ppl
         )
         let pullDay = WorkoutDay(
             name: "Pull",
             notes: "Back, rear delts, and biceps.",
-            targetDurationMinutes: 60,
-            scheduledWeekdays: [.tuesday, .friday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 1,
             split: ppl
         )
         let legsDay = WorkoutDay(
             name: "Legs",
             notes: "Quads, hamstrings, glutes, calves, and core.",
-            targetDurationMinutes: 65,
-            scheduledWeekdays: [.wednesday, .saturday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 2,
             split: ppl
         )
@@ -1077,10 +1077,10 @@ public enum SeedLibrary {
 
         ppl.days = [pushDay, pullDay, legsDay]
 
-        // Split 2: Upper / Lower (4-day)
+        // Split 2: Upper / Lower (rotation)
         let upperLower = WorkoutSplit(
             name: "Upper / Lower",
-            splitDescription: "Balanced 4-day program alternating upper and lower sessions with built-in recovery days.",
+            splitDescription: "Balanced rotation alternating upper and lower body sessions.",
             isActive: false,
             sortOrder: 1
         )
@@ -1089,32 +1089,32 @@ public enum SeedLibrary {
         let upperA = WorkoutDay(
             name: "Upper A",
             notes: "Horizontal press and pull focus.",
-            targetDurationMinutes: 60,
-            scheduledWeekdays: [.monday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 0,
             split: upperLower
         )
         let lowerA = WorkoutDay(
             name: "Lower A",
             notes: "Quad-dominant lower session.",
-            targetDurationMinutes: 60,
-            scheduledWeekdays: [.tuesday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 1,
             split: upperLower
         )
         let upperB = WorkoutDay(
             name: "Upper B",
             notes: "Vertical press and pull focus.",
-            targetDurationMinutes: 60,
-            scheduledWeekdays: [.thursday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 2,
             split: upperLower
         )
         let lowerB = WorkoutDay(
             name: "Lower B",
             notes: "Posterior chain and hip-hinge focus.",
-            targetDurationMinutes: 60,
-            scheduledWeekdays: [.friday],
+            targetDurationMinutes: nil,
+            scheduledWeekdays: [],
             sortOrder: 3,
             split: upperLower
         )

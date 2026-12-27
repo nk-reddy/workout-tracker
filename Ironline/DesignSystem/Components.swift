@@ -5,19 +5,37 @@ import SwiftUI
 public struct IronlinePressStyle: ButtonStyle {
     public var pressedScale: CGFloat
 
-    public init(pressedScale: CGFloat = 0.97) {
+    public init(pressedScale: CGFloat = 0.98) {
         self.pressedScale = pressedScale
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
-            .opacity(configuration.isPressed ? 0.9 : 1.0)
-            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
-// MARK: - CardContainer
+// MARK: - HairlineDivider
+
+/// Crisp 0.5pt native-feeling separator for V2 flat list layouts.
+public struct HairlineDivider: View {
+    private let leadingInset: CGFloat
+
+    public init(leadingInset: CGFloat = 0) {
+        self.leadingInset = leadingInset
+    }
+
+    public var body: some View {
+        Rectangle()
+            .fill(IronlineTheme.hairline)
+            .frame(height: 0.5)
+            .padding(.leading, leadingInset)
+    }
+}
+
+// MARK: - CardContainer (V2: calm flat surface, no heavy border box by default)
 
 public struct CardContainer<Content: View>: View {
     private let padding: CGFloat
@@ -53,9 +71,11 @@ public struct CardContainer<Content: View>: View {
                     fillColor ?? (isElevated ? IronlineTheme.surfaceElevated : IronlineTheme.surface)
                 )
             )
-            .overlay(
-                shape.strokeBorder(borderColor ?? IronlineTheme.border, lineWidth: 1)
-            )
+            .overlay {
+                if let borderColor {
+                    shape.strokeBorder(borderColor, lineWidth: 0.75)
+                }
+            }
     }
 }
 
@@ -74,7 +94,7 @@ public struct PrimaryActionButton: View {
         _ title: String,
         icon: String? = nil,
         fullWidth: Bool = true,
-        minHeight: CGFloat = 52,
+        minHeight: CGFloat = 50,
         isLoading: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void
@@ -82,7 +102,7 @@ public struct PrimaryActionButton: View {
         self.title = title
         self.icon = icon
         self.fullWidth = fullWidth
-        self.minHeight = max(48, minHeight)
+        self.minHeight = max(46, minHeight)
         self.isLoading = isLoading
         self.isDisabled = isDisabled
         self.action = action
@@ -92,7 +112,7 @@ public struct PrimaryActionButton: View {
         title: String,
         icon: String? = nil,
         fullWidth: Bool = true,
-        minHeight: CGFloat = 52,
+        minHeight: CGFloat = 50,
         isLoading: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void
@@ -116,10 +136,10 @@ public struct PrimaryActionButton: View {
                         .tint(IronlineTheme.accentInk)
                 } else if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                 }
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
@@ -160,7 +180,7 @@ public struct SecondaryActionButton: View {
         icon: String? = nil,
         role: Role = .standard,
         fullWidth: Bool = true,
-        minHeight: CGFloat = 48,
+        minHeight: CGFloat = 46,
         isDisabled: Bool = false,
         action: @escaping () -> Void
     ) {
@@ -178,7 +198,7 @@ public struct SecondaryActionButton: View {
         icon: String? = nil,
         role: Role = .standard,
         fullWidth: Bool = true,
-        minHeight: CGFloat = 48,
+        minHeight: CGFloat = 46,
         isDisabled: Bool = false,
         action: @escaping () -> Void
     ) {
@@ -209,23 +229,15 @@ public struct SecondaryActionButton: View {
         }
     }
 
-    private var borderColor: Color {
-        switch role {
-        case .standard: return IronlineTheme.borderStrong
-        case .accent: return IronlineTheme.accent.opacity(0.4)
-        case .destructive: return IronlineTheme.danger.opacity(0.4)
-        }
-    }
-
     public var body: some View {
         Button(action: action) {
             HStack(spacing: IronlineTheme.spacingS) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
@@ -236,10 +248,6 @@ public struct SecondaryActionButton: View {
                 RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
                     .fill(backgroundColor)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1)
-            )
             .opacity(isDisabled ? 0.5 : 1.0)
             .contentShape(RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
         }
@@ -249,7 +257,7 @@ public struct SecondaryActionButton: View {
     }
 }
 
-// MARK: - MetricTile
+// MARK: - MetricTile (V2: clean borderless readout by default)
 
 public struct MetricTile: View {
     private let title: String
@@ -265,7 +273,7 @@ public struct MetricTile: View {
         subtitle: String? = nil,
         icon: String? = nil,
         tint: Color = IronlineTheme.textPrimary,
-        showsBackground: Bool = true
+        showsBackground: Bool = false
     ) {
         self.title = title
         self.value = value
@@ -281,7 +289,7 @@ public struct MetricTile: View {
         subtitle: String? = nil,
         icon: String? = nil,
         tint: Color = IronlineTheme.textPrimary,
-        showsBackground: Bool = true
+        showsBackground: Bool = false
     ) {
         self.init(
             title: label,
@@ -294,17 +302,17 @@ public struct MetricTile: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingXS) {
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tint == IronlineTheme.textPrimary ? IronlineTheme.textSecondary : tint)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(tint == IronlineTheme.textPrimary ? IronlineTheme.textTertiary : tint)
                 }
                 Text(title.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.5)
-                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .font(.caption2.weight(.semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(IronlineTheme.textTertiary)
                     .lineLimit(1)
             }
 
@@ -316,8 +324,8 @@ public struct MetricTile: View {
 
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(IronlineTheme.textTertiary)
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textSecondary)
                     .lineLimit(1)
             }
         }
@@ -326,18 +334,14 @@ public struct MetricTile: View {
         .background {
             if showsBackground {
                 RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                    .fill(IronlineTheme.surfaceElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                            .strokeBorder(IronlineTheme.border, lineWidth: 1)
-                    )
+                    .fill(IronlineTheme.surface)
             }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - ChipTag
+// MARK: - ChipTag (V2: borderless subtle capsule)
 
 public struct ChipTag: View {
     private let text: String
@@ -377,7 +381,7 @@ public struct ChipTag: View {
                     .font(.system(size: 11, weight: .semibold))
             }
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .lineLimit(1)
         }
         .foregroundStyle(isSelected ? IronlineTheme.accentInk : color)
@@ -387,17 +391,10 @@ public struct ChipTag: View {
             Capsule(style: .continuous)
                 .fill(isSelected ? IronlineTheme.accentFill : (background ?? IronlineTheme.surfaceElevated))
         )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    isSelected ? IronlineTheme.accentFill : IronlineTheme.border,
-                    lineWidth: 1
-                )
-        )
     }
 }
 
-// MARK: - SectionHeader
+// MARK: - SectionHeader (V2: calm native uppercase/subheadline style)
 
 public struct SectionHeader<Trailing: View>: View {
     private let title: String
@@ -417,13 +414,14 @@ public struct SectionHeader<Trailing: View>: View {
     public var body: some View {
         HStack(alignment: .center, spacing: IronlineTheme.spacingS) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(IronlineTheme.sectionTitle)
-                    .foregroundStyle(IronlineTheme.textPrimary)
+                Text(title.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(IronlineTheme.textSecondary)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(IronlineTheme.textSecondary)
+                        .font(.caption)
+                        .foregroundStyle(IronlineTheme.textTertiary)
                 }
             }
             Spacer(minLength: IronlineTheme.spacingS)
@@ -455,7 +453,7 @@ public struct SectionHeaderAction: View {
     public var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(IronlineTheme.accent)
                 .frame(minHeight: IronlineTheme.minTouchTarget)
                 .contentShape(Rectangle())
@@ -504,23 +502,19 @@ public struct EmptyStateView: View {
 
     public var body: some View {
         VStack(spacing: IronlineTheme.spacingM) {
-            ZStack {
-                Circle()
-                    .fill(IronlineTheme.accentSoft)
-                    .frame(width: 64, height: 64)
-                Image(systemName: icon)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.accent)
-            }
+            Image(systemName: icon)
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(IronlineTheme.textTertiary)
+                .padding(.bottom, 2)
 
             VStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.headline)
                     .foregroundStyle(IronlineTheme.textPrimary)
                     .multilineTextAlignment(.center)
 
                 Text(message)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -529,7 +523,7 @@ public struct EmptyStateView: View {
 
             if let actionTitle, let action {
                 PrimaryActionButton(actionTitle, icon: actionIcon, fullWidth: false, action: action)
-                    .padding(.top, IronlineTheme.spacingXS)
+                    .padding(.top, IronlineTheme.spacingS)
             }
         }
         .frame(maxWidth: .infinity)
@@ -549,9 +543,9 @@ public struct ProgressBarView: View {
 
     public init(
         progress: Double,
-        height: CGFloat = 8,
+        height: CGFloat = 3,
         tint: Color = IronlineTheme.accentFill,
-        trackColor: Color = IronlineTheme.surfaceElevated
+        trackColor: Color = IronlineTheme.hairline
     ) {
         self.progress = progress.isFinite ? min(max(progress, 0), 1) : 0
         self.height = max(2, height)
@@ -561,9 +555,9 @@ public struct ProgressBarView: View {
 
     public init(
         progress: Double,
-        height: CGFloat = 8,
+        height: CGFloat = 3,
         color: Color,
-        trackColor: Color = IronlineTheme.surfaceElevated
+        trackColor: Color = IronlineTheme.hairline
     ) {
         self.init(progress: progress, height: height, tint: color, trackColor: trackColor)
     }
@@ -611,7 +605,7 @@ public struct InlineBadge: View {
         icon: String? = nil,
         tint: Color
     ) {
-        self.init(text, icon: icon, foreground: tint, background: tint.opacity(0.16))
+        self.init(text, icon: icon, foreground: tint, background: tint.opacity(0.14))
     }
 
     public init(
@@ -619,7 +613,7 @@ public struct InlineBadge: View {
         icon: String? = nil,
         color: Color
     ) {
-        self.init(text, icon: icon, foreground: color, background: color.opacity(0.16))
+        self.init(text, icon: icon, foreground: color, background: color.opacity(0.14))
     }
 
     public var body: some View {
@@ -629,8 +623,8 @@ public struct InlineBadge: View {
                     .font(.system(size: 10, weight: .bold))
             }
             Text(text)
-                .font(.system(size: 11, weight: .bold))
-                .tracking(0.3)
+                .font(.caption2.weight(.semibold))
+                .tracking(0.2)
                 .lineLimit(1)
         }
         .foregroundStyle(foreground)
@@ -653,7 +647,7 @@ public struct RingProgressView: View {
 
     public init(
         progress: Double,
-        lineWidth: CGFloat = 12,
+        lineWidth: CGFloat = 10,
         tint: Color = IronlineTheme.accentFill,
         trackColor: Color = IronlineTheme.surfaceElevated
     ) {
@@ -665,7 +659,7 @@ public struct RingProgressView: View {
 
     public init(
         progress: Double,
-        lineWidth: CGFloat = 12,
+        lineWidth: CGFloat = 10,
         color: Color,
         trackColor: Color = IronlineTheme.surfaceElevated
     ) {

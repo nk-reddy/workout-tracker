@@ -300,7 +300,7 @@ public enum WorkoutSessionService {
             set.achievedPRTypes = []
         }
 
-        if session.status == .active {
+        if session.status == .active, set.setType != .warmup {
             let restDuration = set.sessionExercise?.restSeconds ?? preferences.defaultRestSeconds
             if restDuration > 0 {
                 RestTimerEngine.start(
@@ -330,6 +330,8 @@ public enum WorkoutSessionService {
         session.status = .completed
 
         let prs = AnalyticsEngine.evaluateAndStampPRs(for: session, history: history)
+        // Clear any manual rotation skip so the next suggestion advances naturally from this completed workout.
+        clearRotationOverride(forSplitID: session.sourceSplitID)
         saveContext(context)
         return prs
     }
@@ -388,56 +390,117 @@ public enum WorkoutSessionService {
         return copy
     }
 
+    // MARK: - Rotation-Based Next Workout (Weekday-Free)
+
+    private static let rotationOverrideKeyPrefix = "ironline.rotation.override."
+
+    public static func rotationOverrideDayID(forSplitID splitID: UUID?) -> UUID? {
+        guard let splitID else { return nil }
+        guard let raw = UserDefaults.standard.string(forKey: rotationOverrideKeyPrefix + splitID.uuidString) else {
+            return nil
+        }
+        return UUID(uuidString: raw)
+    }
+
+    public static func setRotationOverride(dayID: UUID, forSplitID splitID: UUID?) {
+        guard let splitID else { return }
+        UserDefaults.standard.set(dayID.uuidString, forKey: rotationOverrideKeyPrefix + splitID.uuidString)
+    }
+
+    public static func clearRotationOverride(forSplitID splitID: UUID?) {
+        guard let splitID else { return }
+        UserDefaults.standard.removeObject(forKey: rotationOverrideKeyPrefix + splitID.uuidString)
+    }
+
+    /// Advances the rotation queue past `currentDay` without logging a fake workout.
+    @discardableResult
+    public static func skipRotationDay(
+        _ currentDay: WorkoutDay,
+        in splits: [WorkoutSplit]
+    ) -> WorkoutDay? {
+        let candidateDays = rotationDays(from: splits)
+        guard let idx = candidateDays.firstIndex(where: { $0.id == currentDay.id }),
+              !candidateDays.isEmpty else { return nil }
+        let nextDay = candidateDays[(idx + 1) % candidateDays.count]
+        setRotationOverride(dayID: nextDay.id, forSplitID: activeRotationSplit(from: splits)?.id)
+        return nextDay
+    }
+
+    /// Returns the most recently completed workout day matching the active rotation (nil if none yet).
+    public static func lastCompletedDayInRotation(
+        from splits: [WorkoutSplit],
+        history: [WorkoutSession]
+    ) -> (day: WorkoutDay, completedAt: Date)? {
+        let candidateDays = rotationDays(from: splits)
+        guard !candidateDays.isEmpty else { return nil }
+        let candidateIDs = Set(candidateDays.map(\.id))
+
+        let completed = history
+            .filter { $0.status == .completed }
+            .sorted { ($0.finishedAt ?? $0.startedAt) > ($1.finishedAt ?? $1.startedAt) }
+
+        for session in completed {
+            if let sourceDayID = session.sourceDayID,
+               candidateIDs.contains(sourceDayID),
+               let day = candidateDays.first(where: { $0.id == sourceDayID }) {
+                return (day, session.finishedAt ?? session.startedAt)
+            }
+        }
+        return nil
+    }
+
+    /// Returns ordered workout days from the active split (or first non-empty split).
+    public static func rotationDays(from splits: [WorkoutSplit]) -> [WorkoutDay] {
+        activeRotationSplit(from: splits)?.sortedDays ?? []
+    }
+
+    public static func activeRotationSplit(from splits: [WorkoutSplit]) -> WorkoutSplit? {
+        let sortedSplits = splits.sorted {
+            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
+            return $0.createdAt < $1.createdAt
+        }
+        if let active = sortedSplits.first(where: { $0.isActive && !$0.days.isEmpty }) {
+            return active
+        }
+        return sortedSplits.first(where: { !$0.days.isEmpty })
+    }
+
+    /// Pure rotation-based next workout suggestion (completely ignores weekdays).
+    public static func nextRotationWorkoutDay(
+        from splits: [WorkoutSplit],
+        history: [WorkoutSession],
+        usePersistedOverride: Bool = true
+    ) -> WorkoutDay? {
+        guard let split = activeRotationSplit(from: splits) else { return nil }
+        let candidateDays = split.sortedDays
+        guard !candidateDays.isEmpty else { return nil }
+
+        // Manual skip/repeat override persists until the next workout completes.
+        if usePersistedOverride,
+           let overrideID = rotationOverrideDayID(forSplitID: split.id),
+           let overrideDay = candidateDays.first(where: { $0.id == overrideID }) {
+            return overrideDay
+        }
+
+        // Advance from the most recently completed workout day *within this rotation*.
+        if let last = lastCompletedDayInRotation(from: splits, history: history),
+           let lastIndex = candidateDays.firstIndex(where: { $0.id == last.day.id }) {
+            return candidateDays[(lastIndex + 1) % candidateDays.count]
+        }
+
+        return candidateDays.first
+    }
+
+    /// Compatibility wrapper forwarding to pure rotation-based ordering (weekday-free in V2).
     public static func nextScheduledWorkoutDay(
         from splits: [WorkoutSplit],
         history: [WorkoutSession],
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> WorkoutDay? {
-        let sortedSplits = splits.sorted {
-            if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
-            return $0.createdAt < $1.createdAt
-        }
-
-        let activeSplits = sortedSplits.filter { $0.isActive && !$0.days.isEmpty }
-        let candidateSplits = activeSplits.isEmpty ? sortedSplits.filter { !$0.days.isEmpty } : activeSplits
-        let candidateDays = candidateSplits.flatMap(\.sortedDays)
-        guard !candidateDays.isEmpty else { return nil }
-
-        let completed = history
-            .filter { $0.status == .completed }
-            .sorted { ($0.finishedAt ?? $0.startedAt) > ($1.finishedAt ?? $1.startedAt) }
-
-        let completedTodayIDs = Set(
-            completed
-                .filter { calendar.isDate($0.finishedAt ?? $0.startedAt, inSameDayAs: now) }
-                .compactMap(\.sourceDayID)
-        )
-
-        let todayWeekday = Weekday.from(date: now, calendar: calendar)
-        if let todayDay = candidateDays.first(where: {
-            $0.scheduledWeekdays.contains(todayWeekday) && !completedTodayIDs.contains($0.id)
-        }) {
-            return todayDay
-        }
-
-        // Next scheduled weekday in the upcoming 6 days
-        for offset in 1...6 {
-            guard let futureDate = calendar.date(byAdding: .day, value: offset, to: now) else { continue }
-            let weekday = Weekday.from(date: futureDate, calendar: calendar)
-            if let scheduledDay = candidateDays.first(where: { $0.scheduledWeekdays.contains(weekday) }) {
-                return scheduledDay
-            }
-        }
-
-        // Fallback: rotate after the most recently completed day in active split
-        if let lastCompletedDayID = completed.compactMap(\.sourceDayID).first,
-           let lastIndex = candidateDays.firstIndex(where: { $0.id == lastCompletedDayID }) {
-            let nextIndex = (lastIndex + 1) % candidateDays.count
-            return candidateDays[nextIndex]
-        }
-
-        return candidateDays.first
+        _ = now
+        _ = calendar
+        return nextRotationWorkoutDay(from: splits, history: history, usePersistedOverride: false)
     }
 
     public static func saveContext(_ context: ModelContext) {

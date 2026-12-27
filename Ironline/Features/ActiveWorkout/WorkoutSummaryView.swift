@@ -1,7 +1,8 @@
 import SwiftUI
 import SwiftData
 
-/// Post-workout celebratory summary view with PR highlights, comparison vs previous session, and notes editor.
+/// Calm, native-grouped V2 post-workout summary with clean stats, PR highlights, session comparison,
+/// hairline-separated exercise list, inline notes, and single-owner Done/Edit/Discard actions.
 public struct WorkoutSummaryView: View {
     public let session: WorkoutSession
     public let preferences: AppPreferences
@@ -45,29 +46,31 @@ public struct WorkoutSummaryView: View {
     }
 
     private var previousSessionComparison: SessionComparison? {
-        return AnalyticsEngine.compare(session: session, against: allSessions)
+        AnalyticsEngine.compare(session: session, against: allSessions)
     }
 
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: IronlineTheme.spacingL) {
-                    heroBanner
-                    metricsGrid
+                VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
+                    headerSection
+                    statsRow
 
                     if !achievedPRs.isEmpty {
-                        prShowcaseCard
+                        prSection
                     }
 
                     if let comparison = previousSessionComparison {
-                        comparisonCard(comparison)
+                        comparisonSection(comparison)
                     }
 
-                    exerciseBreakdownCard
-                    notesCard
-                    actionButtons
+                    exercisesSection
+                    notesSection
+                    actionsSection
                 }
-                .padding(IronlineTheme.spacingL)
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.top, IronlineTheme.spacingM)
+                .padding(.bottom, IronlineTheme.spacingXL)
             }
             .background(IronlineTheme.background.ignoresSafeArea())
             .navigationTitle("Summary")
@@ -79,7 +82,7 @@ public struct WorkoutSummaryView: View {
                     Button("Done") {
                         saveAndDone()
                     }
-                    .fontWeight(.bold)
+                    .fontWeight(.semibold)
                     .foregroundStyle(IronlineTheme.accent)
                 }
             }
@@ -102,241 +105,215 @@ public struct WorkoutSummaryView: View {
         }
     }
 
-    private var heroBanner: some View {
-        VStack(spacing: IronlineTheme.spacingM) {
-            ZStack {
-                Circle()
-                    .fill(IronlineTheme.accentSoft)
-                    .frame(width: 72, height: 72)
-                Image(systemName: achievedPRs.isEmpty ? "checkmark.seal.fill" : "trophy.fill")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(IronlineTheme.accent)
-            }
+    // MARK: - Header
 
-            VStack(spacing: 4) {
-                Text("WORKOUT COMPLETE")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(1.2)
-                    .foregroundStyle(IronlineTheme.accent)
+    private var headerSection: some View {
+        VStack(spacing: IronlineTheme.spacingS) {
+            Image(systemName: achievedPRs.isEmpty ? "checkmark.circle.fill" : "trophy.fill")
+                .font(.system(size: 36, weight: .semibold))
+                .foregroundStyle(IronlineTheme.accent)
 
-                TextField(
-                    "Workout name",
-                    text: Binding(
-                        get: { session.name },
-                        set: {
-                            session.name = $0
-                            WorkoutSessionService.saveContext(modelContext)
-                        }
-                    )
+            TextField(
+                "Workout name",
+                text: Binding(
+                    get: { session.name },
+                    set: {
+                        session.name = $0
+                        WorkoutSessionService.saveContext(modelContext)
+                    }
                 )
-                .font(IronlineTheme.screenTitle)
-                .foregroundStyle(IronlineTheme.textPrimary)
-                .multilineTextAlignment(.center)
+            )
+            .font(.title2.weight(.bold))
+            .foregroundStyle(IronlineTheme.textPrimary)
+            .multilineTextAlignment(.center)
 
-                Text((session.finishedAt ?? session.startedAt).formatted(date: .abbreviated, time: .shortened))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-            }
+            Text((session.finishedAt ?? session.startedAt).formatted(date: .abbreviated, time: .shortened))
+                .font(.subheadline)
+                .foregroundStyle(IronlineTheme.textSecondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, IronlineTheme.spacingL)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge)
-                .stroke(IronlineTheme.accent.opacity(0.28), lineWidth: 1)
-        )
+        .padding(.vertical, IronlineTheme.spacingS)
     }
 
-    private var metricsGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: IronlineTheme.spacingM) {
-            MetricTile(
-                title: "Duration",
-                value: UnitConverter.formatDuration(session.durationSeconds()),
-                icon: "stopwatch.fill",
-                tint: IronlineTheme.accent
-            )
-            MetricTile(
-                title: "Total Volume",
-                value: UnitConverter.formatVolume(session.totalVolumeKg, unit: preferences.weightUnit, compact: true),
-                icon: "scalemass.fill",
-                tint: IronlineTheme.info
-            )
-            MetricTile(
-                title: "Sets Completed",
-                value: "\(session.completedSetCount)",
-                subtitle: "\(performedExercises.count) exercises",
-                icon: "checkmark.circle.fill",
-                tint: IronlineTheme.success
-            )
-            MetricTile(
-                title: "Total Reps",
-                value: "\(session.totalReps)",
-                subtitle: achievedPRs.isEmpty ? nil : "\(achievedPRs.count) PR set\(achievedPRs.count == 1 ? "" : "s")",
-                icon: "repeat.circle.fill",
-                tint: IronlineTheme.warning
-            )
-        }
-    }
+    // MARK: - 4-Stat Borderless Summary Row
 
-    private var prShowcaseCard: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            HStack(spacing: 8) {
-                Image(systemName: "trophy.fill")
-                    .foregroundStyle(IronlineTheme.accent)
-                Text("Personal Records")
-                    .font(IronlineTheme.sectionTitle)
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                Spacer()
-                InlineBadge(text: "\(achievedPRs.count)", tint: IronlineTheme.accent)
-            }
-
-            VStack(spacing: IronlineTheme.spacingS) {
-                ForEach(Array(achievedPRs.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .top, spacing: IronlineTheme.spacingM) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.exerciseName)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.textPrimary)
-
-                            Text("\(UnitConverter.formatWeight(item.set.weightKg, unit: preferences.weightUnit, includeUnit: true)) × \(item.set.actualReps) reps")
-                                .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
-                                .foregroundStyle(IronlineTheme.textSecondary)
-
-                            FlowPRTags(types: item.set.achievedPRTypes)
-                        }
-                        Spacer()
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(IronlineTheme.accent)
-                    }
-                    .padding(IronlineTheme.spacingM)
-                    .background(IronlineTheme.accentSoft.opacity(0.6), in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
-                }
-            }
-        }
-        .padding(IronlineTheme.spacingL)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge)
-                .stroke(IronlineTheme.accent.opacity(0.35), lineWidth: 1)
-        )
-    }
-
-    private func comparisonCard(_ comparison: SessionComparison) -> some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            HStack {
-                Text("vs Previous Session")
-                    .font(IronlineTheme.sectionTitle)
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                Spacer()
-                Text(comparison.previousDate.formatted(date: .abbreviated, time: .omitted))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(IronlineTheme.textSecondary)
-            }
+    private var statsRow: some View {
+        VStack(spacing: IronlineTheme.spacingM) {
+            HairlineDivider()
 
             HStack(spacing: IronlineTheme.spacingS) {
-                deltaChip(
+                statItem(label: "DURATION", value: UnitConverter.formatDuration(session.durationSeconds()))
+                statItem(
+                    label: "VOLUME",
+                    value: UnitConverter.formatVolume(session.totalVolumeKg, unit: preferences.weightUnit, compact: true)
+                )
+                statItem(label: "SETS", value: "\(session.completedSetCount)")
+                statItem(label: "REPS", value: "\(session.totalReps)")
+            }
+
+            HairlineDivider()
+        }
+    }
+
+    private func statItem(label: String, value: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(IronlineTheme.metricNumber(18))
+                .foregroundStyle(IronlineTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .tracking(0.4)
+                .foregroundStyle(IronlineTheme.textTertiary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - PR Highlights (only when achieved)
+
+    private var prSection: some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            SectionHeader("Personal Records", subtitle: "\(achievedPRs.count) set\(achievedPRs.count == 1 ? "" : "s")")
+
+            VStack(spacing: 0) {
+                ForEach(Array(achievedPRs.enumerated()), id: \.offset) { index, item in
+                    HStack(alignment: .center, spacing: IronlineTheme.spacingM) {
+                        Image(systemName: "trophy.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(IronlineTheme.accent)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.exerciseName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(IronlineTheme.textPrimary)
+                            Text(item.set.achievedPRTypes.map(\.rawValue).joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(IronlineTheme.accent)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Text("\(UnitConverter.formatWeight(item.set.weightKg, unit: preferences.weightUnit, includeUnit: true)) × \(item.set.actualReps)")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                    }
+                    .padding(.vertical, 12)
+
+                    if index < achievedPRs.count - 1 {
+                        HairlineDivider(leadingInset: 28)
+                    }
+                }
+            }
+            .padding(.horizontal, IronlineTheme.spacingM)
+            .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
+        }
+    }
+
+    // MARK: - Previous Session Comparison (only when exists)
+
+    private func comparisonSection(_ comparison: SessionComparison) -> some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            SectionHeader(
+                "vs Previous",
+                subtitle: comparison.previousDate.formatted(date: .abbreviated, time: .omitted)
+            )
+
+            HStack(spacing: IronlineTheme.spacingM) {
+                comparisonItem(
                     label: "Volume",
                     value: signedVolume(comparison.volumeDeltaKg),
                     isPositive: comparison.volumeDeltaKg >= 0
                 )
-                deltaChip(
+                comparisonItem(
                     label: "Reps",
                     value: signedInt(comparison.repsDelta),
                     isPositive: comparison.repsDelta >= 0
                 )
-                deltaChip(
+                comparisonItem(
                     label: "Sets",
                     value: signedInt(comparison.setsDelta),
                     isPositive: comparison.setsDelta >= 0
                 )
             }
+            .padding(.vertical, 12)
+            .padding(.horizontal, IronlineTheme.spacingM)
+            .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
         }
-        .padding(IronlineTheme.spacingL)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                .stroke(IronlineTheme.border, lineWidth: 1)
-        )
     }
 
-    private func deltaChip(label: String, value: String, isPositive: Bool) -> some View {
-        VStack(spacing: 4) {
+    private func comparisonItem(label: String, value: String, isPositive: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(IronlineTheme.textTertiary)
             Text(value)
-                .font(.system(size: 14, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
                 .foregroundStyle(isPositive ? IronlineTheme.success : IronlineTheme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(IronlineTheme.textTertiary)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(
-            isPositive ? IronlineTheme.successSoft.opacity(0.6) : IronlineTheme.surfaceElevated,
-            in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var exerciseBreakdownCard: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            Text("Exercises")
-                .font(IronlineTheme.sectionTitle)
-                .foregroundStyle(IronlineTheme.textPrimary)
+    // MARK: - Hairline-Separated Exercise Summary
+
+    private var exercisesSection: some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            SectionHeader("Exercises")
 
             if performedExercises.isEmpty {
                 Text("No completed sets recorded.")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.subheadline)
                     .foregroundStyle(IronlineTheme.textSecondary)
+                    .padding(.vertical, IronlineTheme.spacingS)
             } else {
-                VStack(spacing: IronlineTheme.spacingS) {
-                    ForEach(performedExercises, id: \.id) { ex in
+                VStack(spacing: 0) {
+                    ForEach(Array(performedExercises.enumerated()), id: \.element.id) { index, ex in
                         let bestSet = ex.sortedSets
                             .filter { $0.isCompleted && $0.setType != .warmup }
                             .max { $0.estimatedOneRMKg < $1.estimatedOneRMKg }
                             ?? ex.sortedSets.first(where: \.isCompleted)
 
-                        HStack {
+                        HStack(spacing: IronlineTheme.spacingM) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ex.exerciseNameSnapshot)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(.body.weight(.medium))
                                     .foregroundStyle(IronlineTheme.textPrimary)
                                 Text("\(ex.completedSetCount) set\(ex.completedSetCount == 1 ? "" : "s") · \(UnitConverter.formatVolume(ex.totalVolumeKg, unit: preferences.weightUnit, compact: true))")
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.caption)
                                     .foregroundStyle(IronlineTheme.textSecondary)
                             }
-                            Spacer()
+                            Spacer(minLength: 8)
                             if let best = bestSet {
                                 Text("\(UnitConverter.formatWeight(best.weightKg, unit: preferences.weightUnit, includeUnit: true)) × \(best.actualReps)")
-                                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                                    .font(.subheadline.weight(.semibold))
+                                    .monospacedDigit()
                                     .foregroundStyle(IronlineTheme.textPrimary)
                             }
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 12)
 
-                        if ex.id != performedExercises.last?.id {
-                            Rectangle()
-                                .fill(IronlineTheme.border.opacity(0.6))
-                                .frame(height: 0.5)
+                        if index < performedExercises.count - 1 {
+                            HairlineDivider()
                         }
                     }
                 }
+                .padding(.horizontal, IronlineTheme.spacingM)
+                .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
             }
         }
-        .padding(IronlineTheme.spacingL)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                .stroke(IronlineTheme.border, lineWidth: 1)
-        )
     }
 
-    private var notesCard: some View {
+    // MARK: - Inline Notes
+
+    private var notesSection: some View {
         VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            Text("Workout Notes")
-                .font(IronlineTheme.cardTitle)
-                .foregroundStyle(IronlineTheme.textPrimary)
+            SectionHeader("Notes")
 
             TextField(
                 "How did the session feel?",
@@ -350,49 +327,47 @@ public struct WorkoutSummaryView: View {
                 axis: .vertical
             )
             .lineLimit(3...6)
-            .font(.system(size: 14))
+            .font(.subheadline)
             .foregroundStyle(IronlineTheme.textPrimary)
             .padding(IronlineTheme.spacingM)
-            .background(IronlineTheme.surfaceInput, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall))
-            .overlay(
-                RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall)
-                    .stroke(IronlineTheme.border, lineWidth: 1)
-            )
+            .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous))
         }
-        .padding(IronlineTheme.spacingL)
-        .background(IronlineTheme.surface, in: RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium))
-        .overlay(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium)
-                .stroke(IronlineTheme.border, lineWidth: 1)
-        )
     }
 
-    private var actionButtons: some View {
-        VStack(spacing: IronlineTheme.spacingM) {
-            PrimaryActionButton(title: "Save & Done", icon: "checkmark.circle.fill") {
+    // MARK: - Bottom Actions
+
+    private var actionsSection: some View {
+        VStack(spacing: IronlineTheme.spacingS) {
+            PrimaryActionButton("Save & Done", icon: "checkmark") {
                 saveAndDone()
             }
 
-            SecondaryActionButton(title: "Edit Workout", icon: "pencil") {
+            Button {
                 HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                 session.status = .active
                 session.finishedAt = nil
                 WorkoutSessionService.saveContext(modelContext)
                 onEditAgain()
+            } label: {
+                Text("Edit Workout")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             Button {
                 showingDiscardDialog = true
             } label: {
                 Text("Discard Workout")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(IronlineTheme.danger)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(.bottom, IronlineTheme.spacingL)
     }
 
     private func saveAndDone() {
@@ -408,31 +383,8 @@ public struct WorkoutSummaryView: View {
     }
 
     private func signedVolume(_ deltaKg: Double) -> String {
-        let prefix = deltaKg > 0 ? "+" : (deltaKg < 0 ? "-" : "")
+        let prefix = deltaKg > 0 ? "+" : (deltaKg < 0 ? "−" : "")
         let formatted = UnitConverter.formatVolume(abs(deltaKg), unit: preferences.weightUnit, compact: true)
         return "\(prefix)\(formatted)"
-    }
-}
-
-private struct FlowPRTags: View {
-    let types: [PRType]
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(types) { type in
-                    HStack(spacing: 3) {
-                        Image(systemName: type.iconName)
-                            .font(.system(size: 9, weight: .bold))
-                        Text(type.rawValue)
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .foregroundStyle(IronlineTheme.accentInk)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(IronlineTheme.accentFill, in: Capsule())
-                }
-            }
-        }
     }
 }

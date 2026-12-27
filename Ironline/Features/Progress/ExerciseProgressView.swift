@@ -90,151 +90,181 @@ public struct ExerciseProgressView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
                 if let summary {
-                    prTilesGrid(summary)
+                    kpiStrip(summary)
                 }
 
-                chartCard
+                chartSection
 
                 historySection
             }
-            .padding(.horizontal, IronlineTheme.spacingL)
             .padding(.top, IronlineTheme.spacingS)
             .padding(.bottom, 100)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle(exerciseName)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
+        #endif
     }
 
-    private func prTilesGrid(_ summary: ExercisePRSummary) -> some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: IronlineTheme.spacingM),
-                GridItem(.flexible(), spacing: IronlineTheme.spacingM)
-            ],
-            spacing: IronlineTheme.spacingM
-        ) {
-            MetricTile(
-                label: "Heaviest Weight",
-                value: UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true),
-                subtitle: summary.heaviestWeightDate.formatted(date: .abbreviated, time: .omitted),
-                icon: "trophy.fill",
-                tint: IronlineTheme.warning
-            )
-            MetricTile(
-                label: "Best Est. 1RM",
-                value: UnitConverter.formatWeight(summary.bestEstimatedOneRMKg, unit: unit, includeUnit: true),
-                subtitle: summary.bestEstimatedOneRMDate.formatted(date: .abbreviated, time: .omitted),
-                icon: "flame.fill",
-                tint: IronlineTheme.accent
-            )
-            MetricTile(
-                label: "Max Reps",
-                value: "\(summary.maxReps)",
-                subtitle: UnitConverter.formatWeight(summary.maxRepsWeightKg, unit: unit, includeUnit: true),
-                icon: "repeat.circle.fill",
-                tint: IronlineTheme.info
-            )
-            MetricTile(
-                label: "Best Session Vol.",
-                value: UnitConverter.formatVolume(summary.bestSessionVolumeKg, unit: unit, compact: true),
-                subtitle: summary.bestSessionVolumeDate.formatted(date: .abbreviated, time: .omitted),
-                icon: "chart.bar.fill",
-                tint: IronlineTheme.success
-            )
+    // MARK: - Calm Borderless KPI Row
+
+    private func kpiStrip(_ summary: ExercisePRSummary) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: IronlineTheme.spacingS) {
+                kpiCell(
+                    label: "Best",
+                    value: UnitConverter.formatWeight(summary.heaviestWeightKg, unit: unit, includeUnit: true)
+                )
+                kpiCell(
+                    label: "Est. 1RM",
+                    value: UnitConverter.formatWeight(summary.bestEstimatedOneRMKg, unit: unit, includeUnit: true),
+                    tint: IronlineTheme.accent
+                )
+                kpiCell(
+                    label: "Max Reps",
+                    value: "\(summary.maxReps)"
+                )
+                kpiCell(
+                    label: "Best Vol",
+                    value: UnitConverter.formatVolume(summary.bestSessionVolumeKg, unit: unit, compact: true)
+                )
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
+            .padding(.bottom, IronlineTheme.spacingM)
+
+            HairlineDivider()
         }
     }
 
-    private var chartCard: some View {
-        CardContainer {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                Picker("Metric", selection: $selectedMetric) {
-                    ForEach(Metric.allCases) { metric in
-                        Text(metric.rawValue).tag(metric)
-                    }
-                }
-                .pickerStyle(.segmented)
+    private func kpiCell(label: String, value: String, tint: Color = IronlineTheme.textPrimary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased())
+                .font(.caption2.weight(.semibold))
+                .tracking(0.4)
+                .foregroundStyle(IronlineTheme.textTertiary)
+                .lineLimit(1)
+            Text(value)
+                .font(IronlineTheme.metricNumber(18))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
 
-                HStack(spacing: 6) {
-                    ForEach(TimeRange.allCases) { range in
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
-                            selectedRange = range
-                        } label: {
-                            ChipTag(text: range.rawValue, isSelected: selectedRange == range)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Spacer()
-                    Text(metricUnitLabel)
-                        .font(IronlineTheme.captionLabel)
-                        .foregroundStyle(IronlineTheme.textTertiary)
-                }
+    // MARK: - Smooth Electric Lime Chart
 
-                if filteredPoints.isEmpty {
-                    Text("No sessions logged for this exercise in the selected range.")
-                        .font(.subheadline)
-                        .foregroundStyle(IronlineTheme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, IronlineTheme.spacingXL)
-                } else {
-                    Chart(filteredPoints) { point in
-                        let value = metricValue(for: point)
-                        AreaMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.rawValue, value)
-                        )
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [
-                                    IronlineTheme.accentFill.opacity(0.28),
-                                    IronlineTheme.accentFill.opacity(0.02)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .interpolationMethod(.catmullRom)
-
-                        LineMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.rawValue, value)
-                        )
-                        .foregroundStyle(IronlineTheme.accentFill)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .interpolationMethod(.catmullRom)
-
-                        PointMark(
-                            x: .value("Date", point.date),
-                            y: .value(selectedMetric.rawValue, value)
-                        )
-                        .foregroundStyle(IronlineTheme.accentFill)
-                        .symbolSize(40)
-                    }
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .chartYAxis {
-                        AxisMarks(position: .leading) { _ in
-                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                                .foregroundStyle(IronlineTheme.border)
-                            AxisValueLabel()
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                    }
-                    .chartXAxis {
-                        AxisMarks { _ in
-                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                    }
-                    .frame(height: 220)
+    private var chartSection: some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
+            Picker("Metric", selection: $selectedMetric) {
+                ForEach(Metric.allCases) { metric in
+                    Text(metric.rawValue).tag(metric)
                 }
             }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 4) {
+                ForEach(TimeRange.allCases) { range in
+                    Button {
+                        HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
+                        selectedRange = range
+                    } label: {
+                        Text(range.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selectedRange == range ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(selectedRange == range ? IronlineTheme.accentFill : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+                Text(metricUnitLabel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(IronlineTheme.textTertiary)
+            }
+
+            if filteredPoints.isEmpty {
+                Text("No sessions logged for this exercise in the selected range.")
+                    .font(.subheadline)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, IronlineTheme.spacingXL)
+            } else {
+                Chart(filteredPoints) { point in
+                    let value = metricValue(for: point)
+                    AreaMark(
+                        x: .value("Date", point.date),
+                        y: .value(selectedMetric.rawValue, value)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                IronlineTheme.accentFill.opacity(0.24),
+                                IronlineTheme.accentFill.opacity(0.01)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .interpolationMethod(.catmullRom)
+
+                    LineMark(
+                        x: .value("Date", point.date),
+                        y: .value(selectedMetric.rawValue, value)
+                    )
+                    .foregroundStyle(IronlineTheme.accentFill)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .interpolationMethod(.catmullRom)
+
+                    PointMark(
+                        x: .value("Date", point.date),
+                        y: .value(selectedMetric.rawValue, value)
+                    )
+                    .foregroundStyle(IronlineTheme.accentFill)
+                    .symbolSize(34)
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .chartYAxis {
+                    AxisMarks(position: .leading) { _ in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                            .foregroundStyle(IronlineTheme.hairline)
+                        AxisValueLabel()
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks { _ in
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                    }
+                }
+                .frame(height: 220)
+            }
         }
+        .padding(IronlineTheme.spacingM)
+        .background(
+            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
+                .fill(IronlineTheme.surface)
+        )
+        .padding(.horizontal, IronlineTheme.spacingL)
     }
 
+    // MARK: - Hairline-Separated Session History
+
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-            SectionHeader(title: "Session History")
+        VStack(alignment: .leading, spacing: 0) {
+            Text("SESSION HISTORY")
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.bottom, IronlineTheme.spacingXS)
 
             if allPoints.isEmpty {
                 EmptyStateView(
@@ -243,39 +273,43 @@ public struct ExerciseProgressView: View {
                     message: "Log this exercise in a workout to see every set and personal record here."
                 )
             } else {
-                ForEach(allPoints.sorted { $0.date > $1.date }) { (point: ExerciseHistoryPoint) in
-                    historyPointCard(point)
+                let sortedPoints = allPoints.sorted { $0.date > $1.date }
+                ForEach(Array(sortedPoints.enumerated()), id: \.element.id) { index, point in
+                    historyPointSection(point)
+
+                    if index < sortedPoints.count - 1 {
+                        HairlineDivider()
+                    }
                 }
             }
         }
     }
 
-    private func historyPointCard(_ point: ExerciseHistoryPoint) -> some View {
-        CardContainer {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(point.sessionName)
-                            .font(IronlineTheme.cardTitle)
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                        Text(point.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                    }
-                    Spacer()
-                    Text(UnitConverter.formatVolume(point.totalVolumeKg, unit: unit, compact: true))
-                        .font(IronlineTheme.tabularBody(.semibold))
-                        .foregroundStyle(IronlineTheme.accent)
+    private func historyPointSection(_ point: ExerciseHistoryPoint) -> some View {
+        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(point.sessionName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                    Text(point.date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption)
+                        .foregroundStyle(IronlineTheme.textSecondary)
                 }
+                Spacer()
+                Text(UnitConverter.formatVolume(point.totalVolumeKg, unit: unit, compact: true))
+                    .font(IronlineTheme.tabularBody(.semibold))
+                    .foregroundStyle(IronlineTheme.accent)
+            }
+            .padding(.horizontal, IronlineTheme.spacingL)
 
-                Divider().overlay(IronlineTheme.border)
-
-                ForEach(point.sets) { (set: ExerciseHistoryPoint.SetRecord) in
+            VStack(spacing: 0) {
+                ForEach(Array(point.sets.enumerated()), id: \.element.id) { setIndex, set in
                     HStack(spacing: IronlineTheme.spacingM) {
                         Text(set.setType.badge ?? "\(set.setNumber)")
-                            .font(IronlineTheme.captionLabel.monospacedDigit())
+                            .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(
-                                set.setType == .warmup ? IronlineTheme.info : IronlineTheme.textSecondary
+                                set.setType == .warmup ? IronlineTheme.warning : IronlineTheme.textTertiary
                             )
                             .frame(width: 24, alignment: .leading)
 
@@ -286,15 +320,28 @@ public struct ExerciseProgressView: View {
                         Spacer()
 
                         if !set.achievedPRTypes.isEmpty {
-                            InlineBadge(text: "PR", tint: IronlineTheme.warning)
+                            HStack(spacing: 3) {
+                                Image(systemName: "trophy.fill")
+                                    .font(.caption2.weight(.semibold))
+                                Text("PR")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(IronlineTheme.accent)
                         } else if set.setType != .warmup && set.estimatedOneRMKg > 0 {
                             Text("e1RM \(UnitConverter.formatWeight(set.estimatedOneRMKg, unit: unit, includeUnit: false))")
-                                .font(.caption2.monospacedDigit())
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }
+                    }
+                    .padding(.horizontal, IronlineTheme.spacingL)
+                    .padding(.vertical, 7)
+
+                    if setIndex < point.sets.count - 1 {
+                        HairlineDivider(leadingInset: IronlineTheme.spacingL + 36)
                     }
                 }
             }
         }
+        .padding(.vertical, IronlineTheme.spacingM)
     }
 }

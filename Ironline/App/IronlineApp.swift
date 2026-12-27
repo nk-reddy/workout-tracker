@@ -4,13 +4,16 @@ import SwiftUI
 @main
 public struct IronlineApp: App {
     public let container: ModelContainer
+    private let storeLoadError: String?
 
     public init() {
         do {
             container = try IronlineSchema.makeContainer()
+            storeLoadError = nil
         } catch {
-            // Fall back to an in-memory container rather than crashing on launch if migration fails.
-            print("Ironline: Failed to open persistent store (\(error)); falling back to in-memory store.")
+            let description = error.localizedDescription
+            print("Ironline: Failed to open persistent store (\(description)).")
+            storeLoadError = description
             do {
                 container = try IronlineSchema.makeContainer(inMemory: true)
             } catch {
@@ -21,9 +24,35 @@ public struct IronlineApp: App {
 
     public var body: some Scene {
         WindowGroup {
-            IronlineRootContainer()
+            if let storeLoadError {
+                StoreRecoveryView(errorMessage: storeLoadError)
+            } else {
+                IronlineRootContainer()
+            }
         }
         .modelContainer(container)
+    }
+}
+
+private struct StoreRecoveryView: View {
+    let errorMessage: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(IronlineTheme.warning)
+            Text("Unable to Open Local Data")
+                .font(.headline)
+                .foregroundStyle(IronlineTheme.textPrimary)
+            Text("Ironline paused launching to avoid overwriting your saved workouts. Restart the app or update to the latest version.\n\nDetails: \(errorMessage)")
+                .font(.subheadline)
+                .foregroundStyle(IronlineTheme.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(IronlineTheme.background.ignoresSafeArea())
     }
 }
 

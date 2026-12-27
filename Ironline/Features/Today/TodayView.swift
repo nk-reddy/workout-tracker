@@ -11,8 +11,10 @@ public struct TodayView: View {
     @Query(sort: \WorkoutSplit.sortOrder) private var splits: [WorkoutSplit]
     @Query private var preferencesList: [AppPreferences]
 
+    @State private var rotationRevision = 0
+
     public init(
-        onOpenSettings: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void = {},
         onStartDay: @escaping (WorkoutDay) -> Void,
         onStartEmpty: @escaping () -> Void,
         onResumeActive: @escaping (WorkoutSession) -> Void
@@ -27,10 +29,6 @@ public struct TodayView: View {
         preferencesList.first ?? AppPreferences()
     }
 
-    private var unit: WeightUnit {
-        preferences.weightUnit
-    }
-
     private var activeSession: WorkoutSession? {
         WorkoutSessionService.activeSession(from: allSessions)
     }
@@ -40,301 +38,175 @@ public struct TodayView: View {
     }
 
     private var activeSplit: WorkoutSplit? {
-        splits.first(where: \.isActive) ?? splits.first
+        WorkoutSessionService.activeRotationSplit(from: splits)
+    }
+
+    private var rotationDayCount: Int {
+        WorkoutSessionService.rotationDays(from: splits).count
     }
 
     private var nextDay: WorkoutDay? {
-        WorkoutSessionService.nextScheduledWorkoutDay(
+        _ = rotationRevision
+        return WorkoutSessionService.nextRotationWorkoutDay(
             from: splits,
-            history: completedSessions,
-            now: Date(),
-            calendar: .current
+            history: completedSessions
         )
     }
 
-    private var quickStartDays: [WorkoutDay] {
-        let pool: [WorkoutDay]
-        if let activeSplit, !activeSplit.sortedDays.isEmpty {
-            pool = activeSplit.sortedDays
-        } else {
-            pool = splits.flatMap(\.sortedDays)
-        }
-        return pool.filter { $0.id != nextDay?.id }
-    }
-
-    private var workoutsThisWeek: Int {
-        AnalyticsEngine.completedThisWeek(from: completedSessions, now: Date(), calendar: .current)
-    }
-
-    private var streakWeeks: Int {
-        AnalyticsEngine.currentStreakWeeks(
-            from: completedSessions,
-            weeklyGoal: preferences.weeklyWorkoutGoal,
-            now: Date(),
-            calendar: .current
+    private var lastCompletedInRotation: (day: WorkoutDay, completedAt: Date)? {
+        WorkoutSessionService.lastCompletedDayInRotation(
+            from: splits,
+            history: completedSessions
         )
     }
 
-    private var weeklyVolumeKg: Double {
-        let calendar = Calendar.current
-        guard let interval = calendar.dateInterval(of: .weekOfYear, for: Date()) else { return 0 }
-        return completedSessions
-            .filter { session in
-                let date = session.finishedAt ?? session.startedAt
-                return interval.contains(date)
+    private var groupedRoutineSplits: [WorkoutSplit] {
+        splits
+            .filter { !$0.sortedDays.isEmpty }
+            .sorted { lhs, rhs in
+                if lhs.isActive != rhs.isActive { return lhs.isActive && !rhs.isActive }
+                if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+                return lhs.createdAt < rhs.createdAt
             }
-            .reduce(0) { $0 + $1.totalVolumeKg }
-    }
-
-    private var recentWorkouts: [WorkoutSession] {
-        Array(completedSessions.prefix(3))
-    }
-
-    private var formattedToday: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, MMM d"
-        return formatter.string(from: Date())
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: IronlineTheme.spacingXL) {
-                brandHeader
-
                 if let activeSession {
-                    activeWorkoutBanner(activeSession)
+                    activeWorkoutCard(activeSession)
                 }
 
-                nextWorkoutSection
+                upNextSection
 
-                quickStartSection
+                if !groupedRoutineSplits.isEmpty {
+                    savedRoutinesSection
+                }
 
-                thisWeekCard
-
-                recentActivitySection
+                if nextDay != nil || !groupedRoutineSplits.isEmpty {
+                    emptyWorkoutRow
+                }
             }
             .padding(.horizontal, IronlineTheme.spacingL)
             .padding(.top, IronlineTheme.spacingS)
             .padding(.bottom, IronlineTheme.spacingXL)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Workout")
+        .navigationBarTitleDisplayMode(.large)
     }
 
-    // MARK: - Brand Header
+    // MARK: - Active Workout Focal Surface
 
-    private var brandHeader: some View {
-        HStack(alignment: .center, spacing: IronlineTheme.spacingM) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(IronlineTheme.accentFill)
-                        .frame(width: 4, height: 24)
-                    Text("Ironline")
-                        .font(IronlineTheme.screenTitle)
-                        .foregroundStyle(IronlineTheme.textPrimary)
-                }
-
-                Text(formattedToday.uppercased())
-                    .font(.system(size: 12, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(IronlineTheme.textSecondary)
-                    .padding(.leading, 12)
-            }
-
-            Spacer(minLength: IronlineTheme.spacingS)
-
-            Button {
-                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                onOpenSettings()
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .frame(width: IronlineTheme.minTouchTarget, height: IronlineTheme.minTouchTarget)
-                    .background(
-                        Circle()
-                            .fill(IronlineTheme.surfaceElevated)
-                    )
-                    .overlay(
-                        Circle()
-                            .strokeBorder(IronlineTheme.border, lineWidth: 1)
-                    )
-            }
-            .buttonStyle(IronlinePressStyle())
-            .accessibilityLabel("Settings")
-        }
-    }
-
-    // MARK: - Resume Active Workout Banner
-
-    private func activeWorkoutBanner(_ session: WorkoutSession) -> some View {
+    private func activeWorkoutCard(_ session: WorkoutSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
             let elapsed = session.durationSeconds(at: now)
             let timer = RestTimerEngine.snapshot(for: session, now: now)
+            let totalSets = session.totalSetCount
+            let completedSets = session.completedSetCount
+            let progress = totalSets > 0 ? Double(completedSets) / Double(totalSets) : 0
 
-            Button {
-                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                onResumeActive(session)
-            } label: {
+            CardContainer(
+                padding: IronlineTheme.spacingL,
+                fillColor: IronlineTheme.accentSoft
+            ) {
                 VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
                     HStack(spacing: IronlineTheme.spacingS) {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(IronlineTheme.accentInk)
-                                .frame(width: 8, height: 8)
-                            Text("WORKOUT IN PROGRESS")
-                                .font(.system(size: 11, weight: .heavy))
-                                .tracking(0.8)
+                                .fill(IronlineTheme.accent)
+                                .frame(width: 7, height: 7)
+                            Text("IN PROGRESS")
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.6)
+                                .foregroundStyle(IronlineTheme.accent)
                         }
 
                         Spacer()
 
                         if timer.status == .running {
-                            restPill(text: "REST \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                            Text("REST \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .foregroundStyle(IronlineTheme.accent)
                         } else if timer.status == .paused {
-                            restPill(text: "PAUSED \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                            Text("PAUSED \(UnitConverter.formatCountdown(timer.remainingSeconds))")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .foregroundStyle(IronlineTheme.warning)
                         } else if timer.status == .finished {
-                            restPill(text: "REST DONE")
+                            Text("REST DONE")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(IronlineTheme.success)
                         }
                     }
 
-                    HStack(alignment: .center, spacing: IronlineTheme.spacingM) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(session.name.isEmpty ? "Active Workout" : session.name)
-                                .font(.system(size: 22, weight: .bold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(session.name.isEmpty ? "Active Workout" : session.name)
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                            .lineLimit(1)
 
-                            HStack(spacing: IronlineTheme.spacingM) {
-                                Label(UnitConverter.formatDuration(elapsed), systemImage: "clock.fill")
-                                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                        HStack(spacing: IronlineTheme.spacingS) {
+                            Text(UnitConverter.formatDuration(elapsed))
+                                .font(IronlineTheme.tabularBody(.semibold))
+                                .foregroundStyle(IronlineTheme.textSecondary)
 
-                                Label("\(session.completedSetCount)/\(session.totalSetCount) sets", systemImage: "checkmark.circle.fill")
-                                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                            }
-                            .opacity(0.85)
-                        }
+                            Text("·")
+                                .foregroundStyle(IronlineTheme.textTertiary)
 
-                        Spacer(minLength: IronlineTheme.spacingS)
-
-                        HStack(spacing: 4) {
-                            Text("Resume")
-                                .font(.system(size: 15, weight: .bold))
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .bold))
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(IronlineTheme.accentInk.opacity(0.14))
-                        )
-                    }
-                }
-                .foregroundStyle(IronlineTheme.accentInk)
-                .padding(IronlineTheme.spacingL)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous)
-                        .fill(IronlineTheme.accentFill)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusLarge, style: .continuous))
-            }
-            .buttonStyle(IronlinePressStyle())
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Resume active workout \(session.name)")
-        }
-    }
-
-    private func restPill(text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .heavy, design: .rounded).monospacedDigit())
-            .foregroundStyle(IronlineTheme.accentFill)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(IronlineTheme.accentInk)
-            )
-    }
-
-    // MARK: - Next Scheduled Workout Hero
-
-    @ViewBuilder
-    private var nextWorkoutSection: some View {
-        if let day = nextDay {
-            CardContainer(
-                padding: IronlineTheme.spacingL,
-                borderColor: activeSession == nil ? IronlineTheme.accent.opacity(0.35) : IronlineTheme.border
-            ) {
-                VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                    HStack(spacing: IronlineTheme.spacingS) {
-                        InlineBadge(
-                            "UP NEXT",
-                            icon: "bolt.fill",
-                            foreground: activeSession == nil ? IronlineTheme.accentInk : IronlineTheme.accent,
-                            background: activeSession == nil ? IronlineTheme.accentFill : IronlineTheme.accentSoft
-                        )
-
-                        if let splitName = day.split?.name, !splitName.isEmpty {
-                            ChipTag(splitName, color: IronlineTheme.textSecondary)
-                        }
-
-                        Spacer()
-
-                        if let durationLabel = estimatedDurationLabel(for: day) {
-                            Label(durationLabel, systemImage: "clock")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                            Text("\(completedSets)/\(totalSets) sets")
+                                .font(IronlineTheme.tabularBody(.medium))
                                 .foregroundStyle(IronlineTheme.textSecondary)
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(day.name)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
+                    ProgressBarView(
+                        progress: progress,
+                        height: 3,
+                        tint: IronlineTheme.accentFill,
+                        trackColor: IronlineTheme.accent.opacity(0.18)
+                    )
 
-                        Text(daySummaryLine(for: day))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                    PrimaryActionButton("Resume Workout", icon: "play.fill") {
+                        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                        onResumeActive(session)
                     }
+                    .padding(.top, 2)
+                }
+            }
+        }
+    }
 
-                    let preview = Array(day.sortedExercises.prefix(4))
-                    if !preview.isEmpty {
-                        VStack(spacing: 8) {
-                            ForEach(preview) { item in
-                                HStack(spacing: IronlineTheme.spacingS) {
-                                    Circle()
-                                        .fill(IronlineTheme.accent.opacity(0.75))
-                                        .frame(width: 6, height: 6)
-                                    Text(item.exerciseNameSnapshot)
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(IronlineTheme.textPrimary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text("\(item.targetSets) × \(item.repRangeLabel)")
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(IronlineTheme.textSecondary)
-                                }
-                            }
+    // MARK: - Up Next in Rotation
 
-                            let remaining = day.sortedExercises.count - preview.count
-                            if remaining > 0 {
-                                Text("+\(remaining) more \(remaining == 1 ? "exercise" : "exercises")")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(IronlineTheme.textTertiary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 14)
-                            }
+    @ViewBuilder
+    private var upNextSection: some View {
+        if let day = nextDay {
+            let splitName = day.split?.name ?? activeSplit?.name
+            let eyebrow = activeSession == nil
+                ? [splitName, "Next"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                : "Next After This"
+
+            CardContainer(padding: IronlineTheme.spacingL) {
+                VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
+                    Text(eyebrow.uppercased())
+                        .font(.caption.weight(.semibold))
+                        .tracking(0.5)
+                        .foregroundStyle(activeSession == nil ? IronlineTheme.accent : IronlineTheme.textSecondary)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(day.name)
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(IronlineTheme.textPrimary)
+                            .lineLimit(1)
+
+                        let preview = exercisePreview(for: day)
+                        if !preview.isEmpty {
+                            Text(preview)
+                                .font(.subheadline)
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .lineLimit(1)
                         }
-                        .padding(IronlineTheme.spacingM)
-                        .background(
-                            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                                .fill(IronlineTheme.surfaceElevated)
-                        )
                     }
 
                     if activeSession == nil {
@@ -342,20 +214,24 @@ public struct TodayView: View {
                             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                             onStartDay(day)
                         }
+                        .padding(.top, 2)
                     } else {
-                        SecondaryActionButton("Start \(day.name) Instead", icon: "play.fill", role: .accent) {
+                        SecondaryActionButton("Start \(day.name) Instead", icon: "play.fill") {
                             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                             onStartDay(day)
                         }
+                        .padding(.top, 2)
                     }
+
+                    rotationControls(currentDay: day)
                 }
             }
-        } else {
-            CardContainer {
+        } else if activeSession == nil {
+            CardContainer(padding: IronlineTheme.spacingL) {
                 EmptyStateView(
                     icon: "figure.strengthtraining.traditional",
                     title: "Ready to train",
-                    message: "Start an empty session right now or create a split in the Routines tab to schedule your week.",
+                    message: "Start an empty workout now or add a routine in the Routines tab.",
                     actionTitle: "Start Empty Workout",
                     actionIcon: "plus"
                 ) {
@@ -366,264 +242,186 @@ public struct TodayView: View {
         }
     }
 
-    // MARK: - Quick Start
+    @ViewBuilder
+    private func rotationControls(currentDay: WorkoutDay) -> some View {
+        let canSkip = rotationDayCount > 1
+        let repeatableDay: WorkoutDay? = {
+            guard let last = lastCompletedInRotation, last.day.id != currentDay.id else {
+                return nil
+            }
+            return last.day
+        }()
 
-    private var quickStartSection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            SectionHeader("Quick Start")
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: IronlineTheme.spacingS) {
+        if canSkip || repeatableDay != nil {
+            HStack(spacing: IronlineTheme.spacingL) {
+                if canSkip {
                     Button {
                         HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                        onStartEmpty()
+                        WorkoutSessionService.skipRotationDay(currentDay, in: splits)
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            rotationRevision += 1
+                        }
                     } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(IronlineTheme.accent)
-                            Text("Empty Workout")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: IronlineTheme.minTouchTarget)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(IronlineTheme.surfaceElevated)
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(IronlineTheme.accent.opacity(0.4), lineWidth: 1)
-                        )
+                        Label("Skip", systemImage: "forward.end")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(IronlinePressStyle())
-
-                    ForEach(quickStartDays) { day in
-                        Button {
-                            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                            onStartDay(day)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(IronlineTheme.textSecondary)
-                                Text(day.name)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(IronlineTheme.textPrimary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: IronlineTheme.minTouchTarget)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(IronlineTheme.surface)
-                            )
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(IronlineTheme.border, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(IronlinePressStyle())
-                    }
+                    .buttonStyle(.plain)
                 }
+
+                if let repeatable = repeatableDay {
+                    Button {
+                        HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                        onStartDay(repeatable)
+                    } label: {
+                        Label("Repeat \(repeatable.name)", systemImage: "arrow.counterclockwise")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(IronlineTheme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 0)
             }
         }
     }
 
-    // MARK: - This Week Snapshot
+    // MARK: - Saved Routines (Flat Hairline List)
 
-    private var thisWeekCard: some View {
-        let goal = max(1, preferences.weeklyWorkoutGoal)
-        let progress = Double(workoutsThisWeek) / Double(goal)
+    private var savedRoutinesSection: some View {
+        let showSplitHeaders = groupedRoutineSplits.count > 1
 
-        return VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            SectionHeader("This Week")
-
-            CardContainer {
-                VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-                    HStack(alignment: .firstTextBaseline) {
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text("\(workoutsThisWeek)")
-                                .font(IronlineTheme.heroNumber(36))
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("/ \(goal) workouts")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-
-                        Spacer()
-
-                        if workoutsThisWeek >= goal {
-                            InlineBadge("GOAL HIT", icon: "checkmark.circle.fill")
-                        } else {
-                            let remaining = max(0, goal - workoutsThisWeek)
-                            Text("\(remaining) left")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                    }
-
-                    ProgressBarView(progress: progress, height: 10)
-
-                    HStack(spacing: IronlineTheme.spacingM) {
-                        MetricTile(
-                            title: "Streak",
-                            value: "\(streakWeeks) wk",
-                            icon: "flame.fill",
-                            tint: streakWeeks > 0 ? IronlineTheme.accent : IronlineTheme.textPrimary
-                        )
-
-                        MetricTile(
-                            title: "Volume",
-                            value: UnitConverter.formatVolume(weeklyVolumeKg, unit: unit, compact: true),
-                            icon: "scalemass.fill"
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Recent Activity
-
-    private var recentActivitySection: some View {
-        VStack(alignment: .leading, spacing: IronlineTheme.spacingM) {
-            SectionHeader("Recent Activity")
-
-            if recentWorkouts.isEmpty {
-                CardContainer {
-                    HStack(spacing: IronlineTheme.spacingM) {
-                        ZStack {
-                            Circle()
-                                .fill(IronlineTheme.surfaceElevated)
-                                .frame(width: 44, height: 44)
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("No completed workouts yet")
-                                .font(IronlineTheme.cardTitle)
-                                .foregroundStyle(IronlineTheme.textPrimary)
-                            Text("Finish your first session to see PRs, volume trends, and history here.")
-                                .font(.system(size: 13, weight: .regular))
-                                .foregroundStyle(IronlineTheme.textSecondary)
-                        }
-                    }
+        return VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
+            if !showSplitHeaders, let split = groupedRoutineSplits.first {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHeader(split.name)
+                        .padding(.bottom, IronlineTheme.spacingS)
+                    routineRows(for: split.sortedDays)
                 }
             } else {
-                VStack(spacing: IronlineTheme.spacingS) {
-                    ForEach(recentWorkouts) { session in
-                        NavigationLink {
-                            WorkoutDetailView(session: session)
-                        } label: {
-                            recentWorkoutRow(session)
+                VStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
+                    ForEach(groupedRoutineSplits) { split in
+                        VStack(alignment: .leading, spacing: 0) {
+                            SectionHeader(split.name)
+                                .padding(.bottom, IronlineTheme.spacingS)
+                            routineRows(for: split.sortedDays)
                         }
-                        .buttonStyle(IronlinePressStyle(pressedScale: 0.985))
                     }
                 }
             }
         }
     }
 
-    private func recentWorkoutRow(_ session: WorkoutSession) -> some View {
-        let prCount = session.exercises.reduce(0) { total, ex in
-            total + ex.sets.filter { !$0.achievedPRTypes.isEmpty }.count
-        }
-        let date = session.finishedAt ?? session.startedAt
+    private func routineRows(for days: [WorkoutDay]) -> some View {
+        VStack(spacing: 0) {
+            HairlineDivider()
 
-        return CardContainer(padding: IronlineTheme.spacingM, cornerRadius: IronlineTheme.cornerRadiusMedium) {
-            HStack(spacing: IronlineTheme.spacingM) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: IronlineTheme.spacingS) {
-                        Text(session.name.isEmpty ? "Workout" : session.name)
-                            .font(IronlineTheme.cardTitle)
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .lineLimit(1)
+            ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                let isUpNext = day.id == nextDay?.id
 
-                        if prCount > 0 {
-                            InlineBadge(
-                                "\(prCount) PR",
-                                icon: "trophy.fill",
-                                foreground: IronlineTheme.warning,
-                                background: IronlineTheme.warningSoft
-                            )
-                        }
-                    }
-
+                Button {
+                    HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                    onStartDay(day)
+                } label: {
                     HStack(spacing: IronlineTheme.spacingM) {
-                        Text(relativeDateLabel(for: date))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 7) {
+                                Text(day.name)
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(IronlineTheme.textPrimary)
+                                    .lineLimit(1)
 
-                        Text("•")
-                            .foregroundStyle(IronlineTheme.textTertiary)
+                                if isUpNext {
+                                    Circle()
+                                        .fill(IronlineTheme.accentFill)
+                                        .frame(width: 6, height: 6)
+                                        .accessibilityLabel("Up Next")
+                                }
+                            }
 
-                        Text(UnitConverter.formatDuration(session.durationSeconds()))
-                            .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                            let preview = exercisePreview(for: day)
+                            Text(preview.isEmpty ? dayCountLabel(for: day) : preview)
+                                .font(.subheadline)
+                                .foregroundStyle(IronlineTheme.textSecondary)
+                                .lineLimit(1)
+                        }
 
-                        Text("•")
-                            .foregroundStyle(IronlineTheme.textTertiary)
+                        Spacer(minLength: IronlineTheme.spacingS)
 
-                        Text(UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true))
-                            .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(IronlineTheme.textSecondary)
+                        Image(systemName: "play.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(isUpNext ? IronlineTheme.accent : IronlineTheme.textTertiary)
                     }
+                    .padding(.vertical, 13)
+                    .frame(minHeight: 54)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isUpNext ? "\(day.name), Up Next" : day.name)
 
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.textTertiary)
+                if index < days.count - 1 {
+                    HairlineDivider()
+                }
             }
+
+            HairlineDivider()
         }
     }
 
-    // MARK: - Formatting Helpers
+    // MARK: - Start Empty Workout Row
 
-    private func daySummaryLine(for day: WorkoutDay) -> String {
+    private var emptyWorkoutRow: some View {
+        VStack(spacing: 0) {
+            HairlineDivider()
+
+            Button {
+                HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+                onStartEmpty()
+            } label: {
+                HStack(spacing: IronlineTheme.spacingM) {
+                    Image(systemName: "plus.circle")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(IronlineTheme.accent)
+
+                    Text("Start Empty Workout")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textTertiary)
+                }
+                .padding(.vertical, 14)
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            HairlineDivider()
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func exercisePreview(for day: WorkoutDay) -> String {
+        let names = day.sortedExercises.map(\.exerciseNameSnapshot).filter { !$0.isEmpty }
+        guard !names.isEmpty else { return "" }
+        if names.count <= 4 {
+            return names.joined(separator: ", ")
+        }
+        return names.prefix(4).joined(separator: ", ") + "…"
+    }
+
+    private func dayCountLabel(for day: WorkoutDay) -> String {
         let count = day.sortedExercises.count
-        var parts: [String] = ["\(count) \(count == 1 ? "exercise" : "exercises")"]
-        let totalSets = day.sortedExercises.reduce(0) { $0 + $1.targetSets }
-        if totalSets > 0 {
-            parts.append("\(totalSets) sets")
-        }
-        if !day.scheduledWeekdays.isEmpty {
-            let daysText = day.scheduledWeekdays.map(\.shortName).joined(separator: ", ")
-            parts.append(daysText)
-        }
-        return parts.joined(separator: " • ")
-    }
-
-    private func estimatedDurationLabel(for day: WorkoutDay) -> String? {
-        if let target = day.targetDurationMinutes, target > 0 {
-            return "\(target) min"
-        }
-        let exercises = day.sortedExercises
-        guard !exercises.isEmpty else { return nil }
-        let totalSeconds = exercises.reduce(0) { total, item in
-            let work = item.targetSets * 45
-            let rest = max(0, item.targetSets - 1) * item.restSeconds
-            return total + work + rest
-        }
-        let minutes = max(10, Int((Double(totalSeconds) / 60.0).rounded()))
-        return "~\(minutes) min"
-    }
-
-    private func relativeDateLabel(for date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            return "Today"
-        } else if calendar.isDateInYesterday(date) {
-            return "Yesterday"
-        } else {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "MMM d"
-            return formatter.string(from: date)
-        }
+        return count == 0 ? "No exercises yet" : "\(count) \(count == 1 ? "exercise" : "exercises")"
     }
 }

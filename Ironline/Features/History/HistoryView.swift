@@ -3,8 +3,9 @@ import SwiftData
 
 public struct HistoryView: View {
     public enum DisplayMode: String, CaseIterable, Identifiable {
-        case list = "List"
+        case log = "Log"
         case calendar = "Calendar"
+        case progress = "Progress"
 
         public var id: String { rawValue }
     }
@@ -12,7 +13,7 @@ public struct HistoryView: View {
     @Query private var completedSessions: [WorkoutSession]
     @Query private var preferencesList: [AppPreferences]
 
-    @State private var displayMode: DisplayMode = .list
+    @State private var displayMode: DisplayMode = .log
     @State private var searchText: String = ""
 
     public init() {
@@ -46,6 +47,15 @@ public struct HistoryView: View {
             if let day = session.sourceDayNameSnapshot, day.lowercased().contains(query) { return true }
             if session.notes.lowercased().contains(query) { return true }
             return session.exercises.contains { $0.exerciseNameSnapshot.lowercased().contains(query) }
+        }
+    }
+
+    private var searchPrompt: String {
+        switch displayMode {
+        case .progress:
+            return "Search exercises"
+        case .log, .calendar:
+            return "Search workouts or exercises"
         }
     }
 
@@ -87,137 +97,61 @@ public struct HistoryView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-                headerControls
-                    .padding(.horizontal, IronlineTheme.spacingL)
-                    .padding(.top, IronlineTheme.spacingS)
-                    .padding(.bottom, IronlineTheme.spacingM)
+            modePicker
+                .padding(.horizontal, IronlineTheme.spacingL)
+                .padding(.top, IronlineTheme.spacingS)
+                .padding(.bottom, IronlineTheme.spacingM)
 
-                if sortedCompletedSessions.isEmpty {
-                    ScrollView {
-                        EmptyStateView(
-                            icon: "clock.arrow.circlepath",
-                            title: "No Completed Workouts Yet",
-                            message: "Finish your first workout session to see your training log, calendar streaks, and detailed breakdowns here."
-                        )
-                        .padding(.top, 48)
-                    }
-                } else {
-                    switch displayMode {
-                    case .list:
-                        listContent
-                    case .calendar:
-                        ScrollView {
-                            HistoryCalendarView(
-                                sessions: filteredSessions,
-                                unit: unit,
-                                hapticsEnabled: preferences.hapticsEnabled
-                            )
-                            .padding(.horizontal, IronlineTheme.spacingL)
-                            .padding(.bottom, IronlineTheme.spacingXL + 72)
-                        }
-                    }
-                }
-            }
-            .background(IronlineTheme.background.ignoresSafeArea())
-            .navigationTitle("History")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
-            #endif
-    }
-
-    private var headerControls: some View {
-        VStack(spacing: IronlineTheme.spacingM) {
-            modeToggle
-
-            if !sortedCompletedSessions.isEmpty {
-                searchBar
-            }
-        }
-    }
-
-    private var modeToggle: some View {
-        HStack(spacing: 4) {
-            ForEach(DisplayMode.allCases) { mode in
-                let isSelected = displayMode == mode
-                Button {
-                    guard displayMode != mode else { return }
-                    HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                        displayMode = mode
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: mode == .list ? "list.bullet" : "calendar")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(mode.rawValue)
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 38)
-                    .background(
-                        RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusSmall, style: .continuous)
-                            .fill(isSelected ? IronlineTheme.accentFill : Color.clear)
+            if sortedCompletedSessions.isEmpty {
+                ScrollView {
+                    EmptyStateView(
+                        icon: emptyStateIcon,
+                        title: emptyStateTitle,
+                        message: emptyStateMessage
                     )
-                    .contentShape(Rectangle())
+                    .padding(.top, 56)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            } else {
+                switch displayMode {
+                case .log:
+                    logContent
+                case .calendar:
+                    ScrollView {
+                        HistoryCalendarView(
+                            sessions: filteredSessions,
+                            unit: unit,
+                            hapticsEnabled: preferences.hapticsEnabled
+                        )
+                        .padding(.bottom, IronlineTheme.spacingXL + 72)
+                    }
+                case .progress:
+                    IronlineProgressView(embedded: true, externalSearchText: $searchText)
+                }
             }
         }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                .fill(IronlineTheme.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                        .strokeBorder(IronlineTheme.border, lineWidth: 1)
-                )
-        )
+        .background(IronlineTheme.background.ignoresSafeArea())
+        .navigationTitle("History")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        #endif
+        .searchable(text: $searchText, prompt: searchPrompt)
+        .onChange(of: displayMode) { _, _ in
+            HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
+        }
     }
 
-    private var searchBar: some View {
-        HStack(spacing: IronlineTheme.spacingS) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(IronlineTheme.textTertiary)
-
-            TextField("Search workouts or exercises", text: $searchText)
-                .font(.system(size: 15))
-                .foregroundStyle(IronlineTheme.textPrimary)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(IronlineTheme.textTertiary)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+    private var modePicker: some View {
+        Picker("View", selection: $displayMode) {
+            ForEach(DisplayMode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
             }
         }
-        .padding(.horizontal, IronlineTheme.spacingM)
-        .frame(minHeight: IronlineTheme.minTouchTarget)
-        .background(
-            RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                .fill(IronlineTheme.surfaceInput)
-                .overlay(
-                    RoundedRectangle(cornerRadius: IronlineTheme.cornerRadiusMedium, style: .continuous)
-                        .strokeBorder(IronlineTheme.border, lineWidth: 1)
-                )
-        )
+        .pickerStyle(.segmented)
     }
 
-    private var listContent: some View {
+    private var logContent: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: IronlineTheme.spacingL) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if filteredSessions.isEmpty {
                     EmptyStateView(
                         icon: "magnifyingglass",
@@ -228,30 +162,71 @@ public struct HistoryView: View {
                     ) {
                         searchText = ""
                     }
-                    .padding(.top, 32)
+                    .padding(.top, 40)
                 } else {
                     ForEach(groupedSessions) { group in
-                        VStack(alignment: .leading, spacing: IronlineTheme.spacingS) {
-                            SectionHeader(
-                                group.title,
-                                subtitle: "\(group.sessions.count) \(group.sessions.count == 1 ? "workout" : "workouts")"
-                            )
-                            .padding(.top, 4)
-
-                            ForEach(group.sessions, id: \.id) { session in
+                        Section {
+                            ForEach(Array(group.sessions.enumerated()), id: \.element.id) { index, session in
                                 NavigationLink {
                                     WorkoutDetailView(session: session)
                                 } label: {
-                                    HistoryWorkoutRowCard(session: session, unit: unit)
+                                    HistoryWorkoutRow(session: session, unit: unit)
+                                        .padding(.horizontal, IronlineTheme.spacingL)
                                 }
-                                .buttonStyle(IronlinePressStyle(pressedScale: 0.985))
+                                .buttonStyle(.plain)
+
+                                if index < group.sessions.count - 1 {
+                                    HairlineDivider(leadingInset: IronlineTheme.spacingL)
+                                }
                             }
+                        } header: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(group.title.uppercased())
+                                    .font(.caption.weight(.semibold))
+                                    .tracking(0.6)
+                                    .foregroundStyle(IronlineTheme.textSecondary)
+                                Spacer()
+                                Text("\(group.sessions.count) \(group.sessions.count == 1 ? "workout" : "workouts")")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(IronlineTheme.textTertiary)
+                            }
+                            .padding(.horizontal, IronlineTheme.spacingL)
+                            .padding(.top, IronlineTheme.spacingL)
+                            .padding(.bottom, IronlineTheme.spacingS)
+                            .background(IronlineTheme.background)
                         }
+
+                        HairlineDivider()
                     }
                 }
             }
-            .padding(.horizontal, IronlineTheme.spacingL)
             .padding(.bottom, IronlineTheme.spacingXL + 72)
+        }
+    }
+
+    private var emptyStateIcon: String {
+        switch displayMode {
+        case .log: return "clock.arrow.circlepath"
+        case .calendar: return "calendar"
+        case .progress: return "chart.line.uptrend.xyaxis"
+        }
+    }
+
+    private var emptyStateTitle: String {
+        switch displayMode {
+        case .log, .calendar: return "No Completed Workouts Yet"
+        case .progress: return "No Progress Data Yet"
+        }
+    }
+
+    private var emptyStateMessage: String {
+        switch displayMode {
+        case .log:
+            return "Finish your first workout to see your training log here."
+        case .calendar:
+            return "Completed workouts will appear on the calendar as your training history."
+        case .progress:
+            return "Complete your first workout to unlock consistency charts, muscle volume, PRs, and exercise progression."
         }
     }
 
@@ -260,7 +235,7 @@ public struct HistoryView: View {
     }
 }
 
-struct HistoryWorkoutRowCard: View {
+struct HistoryWorkoutRow: View {
     let session: WorkoutSession
     let unit: WeightUnit
 
@@ -277,75 +252,48 @@ struct HistoryWorkoutRowCard: View {
         }
     }
 
-    private var performedExerciseCount: Int {
-        session.exercises.filter { $0.completedSetCount > 0 }.count
-    }
-
     var body: some View {
-        CardContainer(padding: IronlineTheme.spacingM + 2, cornerRadius: IronlineTheme.cornerRadiusLarge) {
-            VStack(alignment: .leading, spacing: IronlineTheme.spacingS + 2) {
-                HStack(alignment: .top, spacing: IronlineTheme.spacingS) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(session.name.isEmpty ? "Workout" : session.name)
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(IronlineTheme.textPrimary)
-                            .lineLimit(1)
-
-                        Text(dateLabel)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(IronlineTheme.textSecondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 8)
+        HStack(alignment: .center, spacing: IronlineTheme.spacingM) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(session.name.isEmpty ? "Workout" : session.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(IronlineTheme.textPrimary)
+                        .lineLimit(1)
 
                     if prCount > 0 {
-                        InlineBadge(
-                            "\(prCount) PR\(prCount == 1 ? "" : "s")",
-                            icon: "trophy.fill",
-                            foreground: IronlineTheme.accentInk,
-                            background: IronlineTheme.accentFill
-                        )
+                        Image(systemName: "trophy.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(IronlineTheme.accent)
+                            .accessibilityLabel("\(prCount) personal \(prCount == 1 ? "record" : "records")")
                     }
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(IronlineTheme.textTertiary)
-                        .padding(.top, 2)
                 }
 
-                if let splitName = session.sourceSplitNameSnapshot, !splitName.isEmpty {
-                    ChipTag(splitName, icon: "list.bullet.rectangle", color: IronlineTheme.textSecondary)
-                }
-
-                Divider()
-                    .overlay(IronlineTheme.border)
-
-                HStack(spacing: IronlineTheme.spacingM) {
-                    statItem(icon: "clock", value: UnitConverter.formatDuration(session.durationSeconds()))
-                    statItem(
-                        icon: "dumbbell",
-                        value: "\(performedExerciseCount) ex · \(session.completedSetCount) sets"
-                    )
-                    Spacer(minLength: 4)
-                    Text(UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true))
-                        .font(IronlineTheme.tabularBody(.bold))
-                        .foregroundStyle(IronlineTheme.accent)
-                        .lineLimit(1)
-                }
+                Text(dateLabel)
+                    .font(.caption)
+                    .foregroundStyle(IronlineTheme.textSecondary)
+                    .lineLimit(1)
             }
-        }
-    }
 
-    private func statItem(icon: String, value: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+            Spacer(minLength: IronlineTheme.spacingS)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true))
+                    .font(IronlineTheme.tabularBody(.semibold))
+                    .foregroundStyle(IronlineTheme.textPrimary)
+                    .lineLimit(1)
+
+                Text(UnitConverter.formatDuration(session.durationSeconds()))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(IronlineTheme.textTertiary)
+                    .lineLimit(1)
+            }
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(IronlineTheme.textTertiary)
-            Text(value)
-                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(IronlineTheme.textSecondary)
-                .lineLimit(1)
         }
+        .padding(.vertical, IronlineTheme.spacingM)
+        .contentShape(Rectangle())
     }
 }
