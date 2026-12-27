@@ -361,7 +361,12 @@ public final class SessionExercise {
     }
 
     public var sortedSets: [LoggedSet] {
-        sets.sorted { $0.setNumber < $1.setNumber }
+        sets.sorted { lhs, rhs in
+            let lhsWarmup = lhs.setType == .warmup
+            let rhsWarmup = rhs.setType == .warmup
+            if lhsWarmup != rhsWarmup { return lhsWarmup }
+            return lhs.setNumber < rhs.setNumber
+        }
     }
 
     public var completedSetCount: Int {

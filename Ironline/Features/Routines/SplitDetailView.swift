@@ -91,14 +91,14 @@ public struct SplitDetailView: View {
                 .listRowBackground(IronlineTheme.surface)
                 .listRowSeparatorTint(IronlineTheme.hairline)
 
-                // MARK: Ordered Routine Days
+                // MARK: Ordered Routines
                 Section {
                     if sortedDays.isEmpty {
                         EmptyStateView(
                             icon: "list.bullet",
-                            title: "No routine days yet",
-                            message: "Add days like Push, Pull, and Legs to define your training rotation.",
-                            actionTitle: "Add day",
+                            title: "No routines yet",
+                            message: "Add routines like Push, Pull, and Legs to define your training rotation.",
+                            actionTitle: "Add routine",
                             actionIcon: "plus",
                             action: {
                                 HapticsManager.shared.buttonTap(enabled: hapticsEnabled)
@@ -143,13 +143,13 @@ public struct SplitDetailView: View {
                                     Button {
                                         beginRename(day)
                                     } label: {
-                                        Label("Rename day", systemImage: "pencil")
+                                        Label("Rename routine", systemImage: "pencil")
                                     }
 
                                     Button {
                                         duplicateDay(day)
                                     } label: {
-                                        Label("Duplicate day", systemImage: "doc.on.doc")
+                                        Label("Duplicate routine", systemImage: "doc.on.doc")
                                     }
 
                                     Divider()
@@ -158,7 +158,7 @@ public struct SplitDetailView: View {
                                         HapticsManager.shared.destructive(enabled: hapticsEnabled)
                                         dayPendingDelete = day
                                     } label: {
-                                        Label("Delete day", systemImage: "trash")
+                                        Label("Delete routine", systemImage: "trash")
                                     }
                                 }
                                 .listRowBackground(IronlineTheme.surface)
@@ -178,7 +178,7 @@ public struct SplitDetailView: View {
                             HStack(spacing: IronlineTheme.spacingS) {
                                 Image(systemName: "plus.circle")
                                     .font(.system(size: 16, weight: .medium))
-                                Text("Add day")
+                                Text("Add routine")
                                     .font(.subheadline.weight(.medium))
                                 Spacer()
                             }
@@ -190,7 +190,7 @@ public struct SplitDetailView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Routine days (\(sortedDays.count))")
+                        Text("Routines (\(sortedDays.count))")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(IronlineTheme.textSecondary)
                             .textCase(nil)
@@ -274,13 +274,13 @@ public struct SplitDetailView: View {
             .presentationDetents([.medium])
         }
         .alert(
-            "Rename day",
+            "Rename routine",
             isPresented: Binding(
                 get: { dayPendingRename != nil },
                 set: { if !$0 { dayPendingRename = nil } }
             )
         ) {
-            TextField("Day name", text: $renameText)
+            TextField("Routine name", text: $renameText)
             Button("Save") {
                 if let day = dayPendingRename {
                     let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -297,7 +297,7 @@ public struct SplitDetailView: View {
             }
         }
         .confirmationDialog(
-            "Delete routine day?",
+            "Delete routine?",
             isPresented: Binding(
                 get: { dayPendingDelete != nil },
                 set: { if !$0 { dayPendingDelete = nil } }
@@ -312,7 +312,7 @@ public struct SplitDetailView: View {
                 dayPendingDelete = nil
             }
         } message: { _ in
-            Text("Past completed workouts logged from this day stay intact.")
+            Text("Past completed workouts logged from this routine stay intact.")
         }
         .confirmationDialog(
             "Delete split?",
@@ -485,7 +485,7 @@ private struct CreateWorkoutDaySheet: View {
 
             Form {
                 Section {
-                    TextField("Day name (e.g., Push)", text: $name)
+                    TextField("Routine name (e.g., Push)", text: $name)
                         .foregroundStyle(IronlineTheme.textPrimary)
                         .onChange(of: name) { _, _ in
                             if showError && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -494,7 +494,7 @@ private struct CreateWorkoutDaySheet: View {
                         }
 
                     if showError {
-                        Text("Please enter a name for this routine day.")
+                        Text("Please enter a name for this routine.")
                             .font(.caption)
                             .foregroundStyle(IronlineTheme.danger)
                     }
@@ -524,7 +524,7 @@ private struct CreateWorkoutDaySheet: View {
                         .lineLimit(1...3)
                         .foregroundStyle(IronlineTheme.textPrimary)
                 } header: {
-                    Text("Routine day")
+                    Text("Routine")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(IronlineTheme.textSecondary)
                         .textCase(nil)
@@ -534,7 +534,7 @@ private struct CreateWorkoutDaySheet: View {
             }
             .scrollContentBackground(.hidden)
         }
-        .navigationTitle("New routine day")
+        .navigationTitle("New routine")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
