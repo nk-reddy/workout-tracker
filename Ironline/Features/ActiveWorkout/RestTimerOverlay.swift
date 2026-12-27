@@ -40,6 +40,7 @@ public struct RestTimerBar: View {
     public let session: WorkoutSession
     public let preferences: AppPreferences
     public let targetExercise: SessionExercise?
+    public var isExpanded: Bool = false
     public let onExpand: () -> Void
 
     @Environment(\.modelContext) private var modelContext
@@ -48,11 +49,13 @@ public struct RestTimerBar: View {
         session: WorkoutSession,
         preferences: AppPreferences,
         targetExercise: SessionExercise? = nil,
+        isExpanded: Bool = false,
         onExpand: @escaping () -> Void
     ) {
         self.session = session
         self.preferences = preferences
         self.targetExercise = targetExercise
+        self.isExpanded = isExpanded
         self.onExpand = onExpand
     }
 
@@ -68,10 +71,10 @@ public struct RestTimerBar: View {
             let snapshot = RestTimerEngine.snapshot(for: session, now: context.date)
             barContent(snapshot: snapshot, now: context.date)
         }
-        .task(id: session.timerStatus) {
-            guard session.timerStatus == .finished else { return }
-            try? await Task.sleep(for: .seconds(2.5))
-            guard !Task.isCancelled, session.timerStatus == .finished else { return }
+        .task(id: "\(session.timerStatus.rawValue)-\(isExpanded)") {
+            guard !isExpanded, !session.isDeleted, session.modelContext != nil, session.timerStatus == .finished else { return }
+            try? await Task.sleep(for: .seconds(4.0))
+            guard !Task.isCancelled, !isExpanded, !session.isDeleted, session.modelContext != nil, session.timerStatus == .finished else { return }
             let now = Date()
             RestTimerEngine.skip(session: session, now: now)
             WorkoutSessionService.saveContext(modelContext)
@@ -148,16 +151,6 @@ public struct RestTimerBar: View {
                 IronlineTheme.surface.opacity(0.94)
             }
             .ignoresSafeArea(edges: .bottom)
-        }
-        .task(id: snapshot.status) {
-            guard snapshot.status == .finished else { return }
-            try? await Task.sleep(for: .seconds(2.5))
-            guard !Task.isCancelled else { return }
-            guard RestTimerEngine.snapshot(for: session, now: .now).status == .finished else { return }
-            let resetNow = Date.now
-            RestTimerEngine.skip(session: session, now: resetNow)
-            WorkoutSessionService.saveContext(modelContext)
-            RestTimerSync.sync(session: session, preferences: preferences, now: resetNow)
         }
     }
 
@@ -271,13 +264,23 @@ public struct RestTimerBar: View {
             Button {
                 togglePauseResume(status: snapshot.status, now: now)
             } label: {
-                Image(systemName: isRunning ? "pause.fill" : "play.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(IronlineTheme.textPrimary)
-                    .frame(width: 40, height: 44)
-                    .contentShape(Rectangle())
+                Group {
+                    if isRunning {
+                        Image(systemName: "pause.fill")
+                            .transition(.identity)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .transition(.identity)
+                    }
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(IronlineTheme.textPrimary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .transaction { $0.animation = nil }
             }
             .buttonStyle(.plain)
+            .animation(nil, value: isRunning)
             .accessibilityLabel(isRunning ? "Pause rest timer" : "Resume rest timer")
             .accessibilityIdentifier("timer.pauseResume")
 
@@ -287,7 +290,7 @@ public struct RestTimerBar: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(IronlineTheme.textSecondary)
-                    .frame(width: 36, height: 44)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -369,7 +372,7 @@ public struct RestTimerOverlay: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var idleSelectedSeconds: Int = 90
-    private let presets = [60, 90, 120, 180]
+    private let presets = [45, 60, 90, 120, 150, 180, 240, 300]
 
     public init(
         session: WorkoutSession,
@@ -488,6 +491,12 @@ public struct RestTimerOverlay: View {
                     trackColor: IronlineTheme.hairline
                 )
                 .frame(width: 248, height: 248)
+                .accessibilityLabel("Rest timer progress")
+                .accessibilityValue(
+                    isIdle
+                        ? UnitConverter.formatCountdown(idleSelectedSeconds)
+                        : (isFinished ? "Complete" : UnitConverter.formatCountdown(snapshot.remainingSeconds))
+                )
 
                 VStack(spacing: IronlineTheme.spacingS) {
                     Text(statusText)
@@ -521,27 +530,29 @@ public struct RestTimerOverlay: View {
 
             // Quick presets when idle, or ±30/±15 adjustments when active
             if isIdle {
-                HStack(spacing: IronlineTheme.spacingS) {
-                    ForEach(presets, id: \.self) { seconds in
-                        let isSelected = idleSelectedSeconds == seconds
-                        Button {
-                            HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
-                            idleSelectedSeconds = seconds
-                        } label: {
-                            Text(seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60)m" : UnitConverter.formatCountdown(seconds))
-                                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(
-                                    isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated,
-                                    in: Capsule(style: .continuous)
-                                )
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: IronlineTheme.spacingS) {
+                        ForEach(presets, id: \.self) { seconds in
+                            let isSelected = idleSelectedSeconds == seconds
+                            Button {
+                                HapticsManager.shared.lightImpact(enabled: preferences.hapticsEnabled)
+                                idleSelectedSeconds = seconds
+                            } label: {
+                                Text(seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60)m" : UnitConverter.formatCountdown(seconds))
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(isSelected ? IronlineTheme.accentInk : IronlineTheme.textPrimary)
+                                    .padding(.horizontal, 18)
+                                    .frame(minWidth: 64, minHeight: 46)
+                                    .background(
+                                        isSelected ? IronlineTheme.accentFill : IronlineTheme.surfaceElevated,
+                                        in: Capsule(style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, IronlineTheme.spacingL)
                 }
-                .padding(.horizontal, IronlineTheme.spacingL)
             } else {
                 HStack(spacing: IronlineTheme.spacingS) {
                     adjustPill(label: "−30s", delta: -30, now: now)

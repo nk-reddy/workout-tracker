@@ -17,7 +17,9 @@ public struct RootTabView: View {
     @State private var selectedTab: IronlineTab = .workout
     @State private var isShowingSettings = false
     @State private var activeWorkoutPresented: WorkoutSession?
+    @State private var pendingSummarySession: WorkoutSession?
     @State private var summarySession: WorkoutSession?
+    @State private var pendingReopenSession: WorkoutSession?
     @State private var pendingStartAction: PendingStartAction?
     @State private var showReplaceActiveConfirm = false
 
@@ -45,7 +47,7 @@ public struct RootTabView: View {
             tabRoot(
                 .workout,
                 title: "Workout",
-                systemImage: "figure.strengthtraining.traditional",
+                systemImage: "dumbbell",
                 allowsMiniBar: false
             ) {
                 TodayView(
@@ -81,7 +83,12 @@ public struct RootTabView: View {
         .sheet(isPresented: $isShowingSettings) {
             SettingsView()
         }
-        .fullScreenCover(item: $activeWorkoutPresented) { session in
+        .fullScreenCover(item: $activeWorkoutPresented, onDismiss: {
+            if let pending = pendingSummarySession {
+                pendingSummarySession = nil
+                summarySession = pending
+            }
+        }) { session in
             ActiveWorkoutView(
                 session: session,
                 preferences: preferences,
@@ -90,12 +97,17 @@ public struct RootTabView: View {
                     activeWorkoutPresented = nil
                 },
                 onFinished: { finishedSession in
+                    pendingSummarySession = finishedSession
                     activeWorkoutPresented = nil
-                    summarySession = finishedSession
                 }
             )
         }
-        .fullScreenCover(item: $summarySession) { session in
+        .fullScreenCover(item: $summarySession, onDismiss: {
+            if let pending = pendingReopenSession {
+                pendingReopenSession = nil
+                activeWorkoutPresented = pending
+            }
+        }) { session in
             WorkoutSummaryView(
                 session: session,
                 preferences: preferences,
@@ -104,8 +116,8 @@ public struct RootTabView: View {
                     summarySession = nil
                 },
                 onEditAgain: {
+                    pendingReopenSession = session
                     summarySession = nil
-                    activeWorkoutPresented = session
                 },
                 onDiscard: {
                     summarySession = nil
@@ -163,7 +175,7 @@ public struct RootTabView: View {
         NavigationStack {
             content()
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .topBarLeading) {
                         settingsButton
                     }
                 }
@@ -242,28 +254,40 @@ public struct RootTabView: View {
     }
 
     private func openActiveWorkout(_ session: WorkoutSession) {
-        if RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: Date()) {
+        let now = Date()
+        if RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: now) {
             WorkoutSessionService.saveContext(modelContext)
-            HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
+            let endedSecondsAgo = session.timerEndsAt.map { now.timeIntervalSince($0) } ?? 0
+            if endedSecondsAgo <= 60 {
+                HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
+            }
+            RestTimerSync.sync(session: session, preferences: preferences, now: now)
+        } else {
+            LiveActivityService.shared.startOrUpdate(
+                session: session,
+                enabled: preferences.liveActivityEnabled
+            )
         }
-        LiveActivityService.shared.startOrUpdate(
-            session: session,
-            enabled: preferences.liveActivityEnabled
-        )
         activeWorkoutPresented = session
     }
 
     private func reconcileActiveSession() {
         guard let session = activeSession else { return }
-        let finished = RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: Date())
+        let now = Date()
+        let finished = RestTimerEngine.reconcileFinishedIfNeeded(session: session, now: now)
         if finished {
             WorkoutSessionService.saveContext(modelContext)
-            HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
+            let endedSecondsAgo = session.timerEndsAt.map { now.timeIntervalSince($0) } ?? 0
+            if endedSecondsAgo <= 60 {
+                HapticsManager.shared.timerFinished(enabled: preferences.hapticsEnabled)
+            }
+            RestTimerSync.sync(session: session, preferences: preferences, now: now)
+        } else {
+            LiveActivityService.shared.startOrUpdate(
+                session: session,
+                enabled: preferences.liveActivityEnabled
+            )
         }
-        LiveActivityService.shared.startOrUpdate(
-            session: session,
-            enabled: preferences.liveActivityEnabled
-        )
     }
 
     private func defaultEmptyWorkoutName() -> String {

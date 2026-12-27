@@ -7,7 +7,7 @@ import UIKit
 public enum IronlineTheme {
     // MARK: - Brand Accent (Burnished Copper — Warm, Restrained, Crafted)
 
-    public static let accent = Color.adaptive(dark: 0xD9743B, light: 0xB8541E)
+    public static let accent = Color.adaptive(dark: 0xD9743B, light: 0xA34818)
     public static let accentFill = Color.adaptive(dark: 0xD9743B, light: 0xB8541E)
     /// High-contrast ink for primary copper buttons (dark obsidian on #D9743B; white on #B8541E).
     public static let accentInk = Color.adaptive(dark: 0x111113, light: 0xFFFFFF)
@@ -20,7 +20,7 @@ public enum IronlineTheme {
     public static let surfaceElevated = Color.adaptive(dark: 0x25252B, light: 0xEFEDE8)
     public static let surfaceInput = Color.adaptive(dark: 0x232328, light: 0xF1EFEA)
     public static let border = Color.adaptive(dark: 0x2A2A31, light: 0xE8E5DF)
-    public static let borderStrong = Color.adaptive(dark: 0x3A3A42, light: 0xD4D0C8)
+    public static let borderStrong = Color.adaptive(dark: 0x686872, light: 0x8C8880)
 
     /// Crisp 0.5pt warm hairline separator.
     public static let hairline = Color.adaptive(dark: 0x28282E, light: 0xE8E5DF)
@@ -28,8 +28,8 @@ public enum IronlineTheme {
     // MARK: - Typography Ink (Warm Neutrals, WCAG AA Verified)
 
     public static let textPrimary = Color.adaptive(dark: 0xF4F2EE, light: 0x161514)
-    public static let textSecondary = Color.adaptive(dark: 0x9A968F, light: 0x6B6862)
-    public static let textTertiary = Color.adaptive(dark: 0x827E78, light: 0x6E6B65)
+    public static let textSecondary = Color.adaptive(dark: 0xA6A29B, light: 0x55524D)
+    public static let textTertiary = Color.adaptive(dark: 0x918D86, light: 0x696660)
 
     // MARK: - Semantic Status (Muted Sage / Brick / Warm Amber)
 

@@ -65,10 +65,14 @@ public struct HistoryView: View {
         let sessions: [WorkoutSession]
     }
 
-    private var groupedSessions: [MonthGroup] {
-        let calendar = Calendar.current
+    private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMMM yyyy"
+        return formatter
+    }()
+
+    private var groupedSessions: [MonthGroup] {
+        let calendar = Calendar.current
 
         var groups: [String: (title: String, sortDate: Date, sessions: [WorkoutSession])] = [:]
 
@@ -83,7 +87,7 @@ public struct HistoryView: View {
                 groups[key] = existing
             } else {
                 groups[key] = (
-                    title: formatter.string(from: monthDate),
+                    title: Self.monthFormatter.string(from: monthDate),
                     sortDate: monthDate,
                     sessions: [session]
                 )
@@ -96,37 +100,40 @@ public struct HistoryView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            modePicker
-                .padding(.horizontal, IronlineTheme.spacingL)
-                .padding(.top, IronlineTheme.spacingS)
-                .padding(.bottom, IronlineTheme.spacingM)
-
+        Group {
             if sortedCompletedSessions.isEmpty {
                 ScrollView {
                     EmptyStateView(
-                        icon: emptyStateIcon,
-                        title: emptyStateTitle,
-                        message: emptyStateMessage
+                        icon: "clock.arrow.circlepath",
+                        title: "No Completed Workouts Yet",
+                        message: "Finish your first workout to see your training log here."
                     )
                     .padding(.top, 56)
                 }
             } else {
-                switch displayMode {
-                case .log:
-                    logContent
-                case .calendar:
-                    ScrollView {
-                        HistoryCalendarView(
-                            sessions: filteredSessions,
-                            unit: unit,
-                            hapticsEnabled: preferences.hapticsEnabled
-                        )
-                        .padding(.bottom, 104)
+                VStack(spacing: 0) {
+                    modePicker
+                        .padding(.horizontal, IronlineTheme.spacingL)
+                        .padding(.top, IronlineTheme.spacingS)
+                        .padding(.bottom, IronlineTheme.spacingM)
+
+                    switch displayMode {
+                    case .log:
+                        logContent
+                    case .calendar:
+                        ScrollView {
+                            HistoryCalendarView(
+                                sessions: filteredSessions,
+                                unit: unit,
+                                hapticsEnabled: preferences.hapticsEnabled
+                            )
+                            .padding(.bottom, 104)
+                        }
+                    case .progress:
+                        IronlineProgressView(embedded: true, externalSearchText: $searchText)
                     }
-                case .progress:
-                    IronlineProgressView(embedded: true, externalSearchText: $searchText)
                 }
+                .searchable(text: $searchText, prompt: searchPrompt)
             }
         }
         .background(IronlineTheme.background.ignoresSafeArea())
@@ -134,7 +141,6 @@ public struct HistoryView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
-        .searchable(text: $searchText, prompt: searchPrompt)
         .onChange(of: displayMode) { _, _ in
             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
         }
@@ -203,32 +209,6 @@ public struct HistoryView: View {
         }
     }
 
-    private var emptyStateIcon: String {
-        switch displayMode {
-        case .log: return "clock.arrow.circlepath"
-        case .calendar: return "calendar"
-        case .progress: return "chart.line.uptrend.xyaxis"
-        }
-    }
-
-    private var emptyStateTitle: String {
-        switch displayMode {
-        case .log, .calendar: return "No Completed Workouts Yet"
-        case .progress: return "No Progress Data Yet"
-        }
-    }
-
-    private var emptyStateMessage: String {
-        switch displayMode {
-        case .log:
-            return "Finish your first workout to see your training log here."
-        case .calendar:
-            return "Completed workouts will appear on the calendar as your training history."
-        case .progress:
-            return "Complete your first workout to unlock consistency charts, muscle volume, PRs, and exercise progression."
-        }
-    }
-
     private func sessionDate(_ session: WorkoutSession) -> Date {
         session.finishedAt ?? session.startedAt
     }
@@ -238,11 +218,15 @@ struct HistoryWorkoutRow: View {
     let session: WorkoutSession
     let unit: WeightUnit
 
-    private var dateLabel: String {
-        let date = session.finishedAt ?? session.startedAt
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "EEE, MMM d · h:mm a"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private var dateLabel: String {
+        let date = session.finishedAt ?? session.startedAt
+        return Self.dateFormatter.string(from: date)
     }
 
     private var prCount: Int {
@@ -252,7 +236,7 @@ struct HistoryWorkoutRow: View {
     }
 
     private var exerciseAndSetSummary: String {
-        let exerciseCount = session.exercises.count
+        let exerciseCount = session.exercises.filter { $0.completedSetCount > 0 }.count
         let setCount = session.completedSetCount
         let exerciseWord = exerciseCount == 1 ? "exercise" : "exercises"
         let setWord = setCount == 1 ? "set" : "sets"
@@ -261,7 +245,7 @@ struct HistoryWorkoutRow: View {
 
     private var volumeSummaryLabel: String {
         if session.totalVolumeKg > 0 {
-            return "Vol \(UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true))"
+            return UnitConverter.formatVolume(session.totalVolumeKg, unit: unit, compact: true)
         } else if session.completedSetCount > 0 {
             return "Bodyweight"
         } else {

@@ -89,11 +89,10 @@ public enum UnitConverter {
 
     public static func formatVolume(_ volumeKg: Double, unit: WeightUnit, compact: Bool = true) -> String {
         let value = displayWeight(volumeKg, in: unit)
-        if compact && value >= 1000 {
-            let thousands = value / 1000.0
-            let formatted = String(format: "%.1f", thousands)
-            let trimmed = formatted.hasSuffix(".0") ? String(formatted.dropLast(2)) : formatted
-            return "\(trimmed)k \(unit.symbol)"
+        if compact && value >= 10_000 {
+            let thousands = roundToPrecision(value / 1000.0, places: 1)
+            let numberString = weightFormatter.string(from: NSNumber(value: thousands)) ?? "0"
+            return "\(numberString)k \(unit.symbol)"
         }
         let rounded = value.rounded()
         let numberString = integerVolumeFormatter.string(from: NSNumber(value: rounded)) ?? "0"

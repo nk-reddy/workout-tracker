@@ -55,8 +55,12 @@ public enum BackupError: LocalizedError, Sendable {
 }
 
 public enum BackupService {
+    private static let maxWeightKg: Double = 10_000
+    private static let rotationOverrideKeyPrefix = "ironline.rotation.override."
+
     public static func exportJSON(context: ModelContext) throws -> Data {
-        let preferences = try context.fetch(FetchDescriptor<AppPreferences>()).first
+        let allPreferences = try context.fetch(FetchDescriptor<AppPreferences>())
+        let preferences = allPreferences.first(where: { $0.id == "default" }) ?? allPreferences.first
         let exercises = try context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.name)]))
         let splits = try context.fetch(FetchDescriptor<WorkoutSplit>(sortBy: [SortDescriptor(\.sortOrder)]))
         let sessions = try context.fetch(FetchDescriptor<WorkoutSession>(sortBy: [SortDescriptor(\.startedAt)]))
@@ -296,7 +300,7 @@ public enum BackupService {
                 existingSplitsByID[split.id] = split
             }
 
-            var existingDaysByID = Dictionary(uniqueKeysWithValues: split.days.map { ($0.id, $0) })
+            var existingDaysByID = Dictionary(split.days.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for dayDTO in splitDTO.days {
                 let day: WorkoutDay
                 if let existingDay = existingDaysByID[dayDTO.id] {
@@ -325,7 +329,7 @@ public enum BackupService {
                     existingDaysByID[day.id] = day
                 }
 
-                var existingRoutineByID = Dictionary(uniqueKeysWithValues: day.routineExercises.map { ($0.id, $0) })
+                var existingRoutineByID = Dictionary(day.routineExercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 for exDTO in dayDTO.exercises {
                     if let existingEx = existingRoutineByID[exDTO.id] {
                         existingEx.exerciseID = exDTO.exerciseID
@@ -380,6 +384,11 @@ public enum BackupService {
                 session.accumulatedRestSeconds = max(0, sessionDTO.accumulatedRestSeconds)
                 session.notes = sessionDTO.notes
                 session.status = sessionDTO.status
+                if mode == .merge && sessionDTO.status != .active {
+                    session.timerStatusRaw = TimerStatus.idle.rawValue
+                    session.timerEndsAt = nil
+                    session.timerPausedRemainingSeconds = nil
+                }
             } else {
                 session = WorkoutSession(
                     id: sessionDTO.id,
@@ -399,7 +408,7 @@ public enum BackupService {
                 existingSessionsByID[session.id] = session
             }
 
-            var existingSessionExercisesByID = Dictionary(uniqueKeysWithValues: session.exercises.map { ($0.id, $0) })
+            var existingSessionExercisesByID = Dictionary(session.exercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for exDTO in sessionDTO.exercises {
                 let ex: SessionExercise
                 if let existingEx = existingSessionExercisesByID[exDTO.id] {
@@ -432,7 +441,7 @@ public enum BackupService {
                     existingSessionExercisesByID[ex.id] = ex
                 }
 
-                var existingSetsByID = Dictionary(uniqueKeysWithValues: ex.sets.map { ($0.id, $0) })
+                var existingSetsByID = Dictionary(ex.sets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 for setDTO in exDTO.sets {
                     if let existingSet = existingSetsByID[setDTO.id] {
                         existingSet.setNumber = max(1, setDTO.setNumber)
@@ -472,7 +481,8 @@ public enum BackupService {
         }
 
         var preferencesUpdated = false
-        let existingPrefs = try context.fetch(FetchDescriptor<AppPreferences>()).first
+        let allPrefs = try context.fetch(FetchDescriptor<AppPreferences>())
+        let existingPrefs = allPrefs.first(where: { $0.id == "default" }) ?? allPrefs.first
         if let prefsDTO = payload.preferences {
             let targetPrefs = existingPrefs ?? AppPreferences()
             if existingPrefs == nil {
@@ -501,6 +511,13 @@ public enum BackupService {
         } catch {
             context.rollback()
             throw BackupError.saveFailed(error.localizedDescription)
+        }
+
+        if mode == .replace {
+            let defaults = UserDefaults.standard
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(rotationOverrideKeyPrefix) {
+                defaults.removeObject(forKey: key)
+            }
         }
 
         return RestoreSummary(
@@ -536,7 +553,7 @@ public enum BackupService {
         var rows: [String] = [header]
 
         let sortedSessions = sessions
-            .filter { $0.status != .discarded }
+            .filter { $0.status == .completed }
             .sorted { $0.startedAt < $1.startedAt }
 
         for session in sortedSessions {
@@ -591,7 +608,11 @@ public enum BackupService {
             }
         }
 
+        var seenExerciseIDs: Set<UUID> = []
         for exercise in payload.exercises {
+            if !seenExerciseIDs.insert(exercise.id).inserted {
+                throw BackupError.invalidData("Duplicate exercise ID found for '\(exercise.name)'.")
+            }
             if exercise.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 throw BackupError.invalidData("Exercise name cannot be empty.")
             }
@@ -600,8 +621,16 @@ public enum BackupService {
             }
         }
 
+        var seenSplitIDs: Set<UUID> = []
+        var seenDayIDs: Set<UUID> = []
         for split in payload.splits {
+            if !seenSplitIDs.insert(split.id).inserted {
+                throw BackupError.invalidData("Duplicate split ID found for '\(split.name)'.")
+            }
             for day in split.days {
+                if !seenDayIDs.insert(day.id).inserted {
+                    throw BackupError.invalidData("Duplicate workout day ID found for '\(day.name)'.")
+                }
                 if let target = day.targetDurationMinutes, target < 0 {
                     throw BackupError.invalidData("Target duration cannot be negative for day '\(day.name)'.")
                 }
@@ -612,7 +641,7 @@ public enum BackupService {
                     if ex.targetRepsMin < 1 || ex.targetRepsMax < ex.targetRepsMin {
                         throw BackupError.invalidData("Invalid rep range for '\(ex.exerciseNameSnapshot)'.")
                     }
-                    if let weight = ex.targetWeightKg, (!weight.isFinite || weight < 0) {
+                    if let weight = ex.targetWeightKg, (!weight.isFinite || weight < 0 || weight > maxWeightKg) {
                         throw BackupError.invalidData("Invalid target weight for '\(ex.exerciseNameSnapshot)'.")
                     }
                     if ex.restSeconds < 0 {
@@ -622,7 +651,14 @@ public enum BackupService {
             }
         }
 
+        var seenSessionIDs: Set<UUID> = []
         for session in payload.sessions {
+            if !seenSessionIDs.insert(session.id).inserted {
+                throw BackupError.invalidData("Duplicate session ID found for '\(session.name)'.")
+            }
+            if let finishedAt = session.finishedAt, finishedAt < session.startedAt {
+                throw BackupError.invalidData("Session finish time cannot precede start time for '\(session.name)'.")
+            }
             if session.accumulatedRestSeconds < 0 {
                 throw BackupError.invalidData("Accumulated rest cannot be negative for session '\(session.name)'.")
             }
@@ -634,10 +670,10 @@ public enum BackupService {
                     throw BackupError.invalidData("Rest duration cannot be negative for '\(ex.exerciseNameSnapshot)'.")
                 }
                 for set in ex.sets {
-                    if !set.weightKg.isFinite || set.weightKg < 0 {
+                    if !set.weightKg.isFinite || set.weightKg < 0 || set.weightKg > maxWeightKg {
                         throw BackupError.invalidData("Invalid set weight in '\(ex.exerciseNameSnapshot)'.")
                     }
-                    if let prevWeight = set.previousWeightKg, (!prevWeight.isFinite || prevWeight < 0) {
+                    if let prevWeight = set.previousWeightKg, (!prevWeight.isFinite || prevWeight < 0 || prevWeight > maxWeightKg) {
                         throw BackupError.invalidData("Invalid previous weight in '\(ex.exerciseNameSnapshot)'.")
                     }
                     if set.targetReps < 0 || set.actualReps < 0 {
