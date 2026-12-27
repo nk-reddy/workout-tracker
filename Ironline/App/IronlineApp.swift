@@ -7,8 +7,16 @@ public struct IronlineApp: App {
     private let storeLoadError: String?
 
     public init() {
+        let isUITesting = ProcessInfo.processInfo.arguments.contains("-UITesting")
+        if isUITesting {
+            // Reset rotation override keys so UI tests run in complete isolation.
+            for key in UserDefaults.standard.dictionaryRepresentation().keys
+            where key.hasPrefix("ironline.rotation.override.") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
         do {
-            container = try IronlineSchema.makeContainer()
+            container = try IronlineSchema.makeContainer(inMemory: isUITesting)
             storeLoadError = nil
         } catch {
             let description = error.localizedDescription

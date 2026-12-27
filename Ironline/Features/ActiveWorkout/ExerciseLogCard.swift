@@ -544,6 +544,7 @@ private struct LoggedSetRow: View {
                 }
             }
             .accessibilityLabel("Weight in \(preferences.weightUnit.symbol)")
+            .accessibilityIdentifier("set.weight.\(workingSetIndex)")
 
             // REPS inline input (62pt, borderless tinted, lime ring only on focus)
             TextField("0", text: $repsText, onEditingChanged: { editing in
@@ -577,6 +578,7 @@ private struct LoggedSetRow: View {
                 }
             }
             .accessibilityLabel("Reps completed")
+            .accessibilityIdentifier("set.reps.\(workingSetIndex)")
 
             // Completion check (44x44 ergonomic target)
             Button {
@@ -607,6 +609,7 @@ private struct LoggedSetRow: View {
             .buttonStyle(.plain)
             .animation(.spring(response: 0.22, dampingFraction: 0.7), value: loggedSet.isCompleted)
             .accessibilityLabel(loggedSet.isCompleted ? "Mark set incomplete" : "Complete set")
+            .accessibilityIdentifier("set.complete.\(loggedSet.sessionExercise?.sortOrder ?? 0).\(loggedSet.setNumber)")
         }
         .padding(.horizontal, IronlineTheme.spacingS)
         .background(

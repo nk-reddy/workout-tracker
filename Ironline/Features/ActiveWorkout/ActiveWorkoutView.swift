@@ -319,6 +319,7 @@ public struct ActiveWorkoutView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Minimize workout")
+                    .accessibilityIdentifier("active.minimize")
 
                     // Center workout title (tap to rename) + single quiet monospaced elapsed clock
                     Button {
@@ -364,6 +365,7 @@ public struct ActiveWorkoutView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Finish workout")
+                        .accessibilityIdentifier("active.finish")
 
                         Menu {
                             Button {
@@ -408,6 +410,7 @@ public struct ActiveWorkoutView: View {
                                 .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Workout options")
+                        .accessibilityIdentifier("active.menu")
                     }
                 }
                 .padding(.horizontal, IronlineTheme.spacingXS)

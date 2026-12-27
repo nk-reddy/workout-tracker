@@ -118,7 +118,7 @@ public struct ExerciseProgressView: View {
                 )
                 kpiCell(
                     label: "Est. 1RM",
-                    value: UnitConverter.formatWeight(summary.bestEstimatedOneRMKg, unit: unit, includeUnit: true),
+                    value: "\(Int(UnitConverter.displayWeight(summary.bestEstimatedOneRMKg, in: unit).rounded())) \(unit.symbol)",
                     tint: IronlineTheme.accent
                 )
                 kpiCell(
@@ -328,7 +328,7 @@ public struct ExerciseProgressView: View {
                             }
                             .foregroundStyle(IronlineTheme.accent)
                         } else if set.setType != .warmup && set.estimatedOneRMKg > 0 {
-                            Text("e1RM \(UnitConverter.formatWeight(set.estimatedOneRMKg, unit: unit, includeUnit: false))")
+                            Text("e1RM \(Int(UnitConverter.displayWeight(set.estimatedOneRMKg, in: unit).rounded()))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(IronlineTheme.textTertiary)
                         }

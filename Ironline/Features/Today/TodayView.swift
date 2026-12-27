@@ -47,10 +47,21 @@ public struct TodayView: View {
 
     private var nextDay: WorkoutDay? {
         _ = rotationRevision
-        return WorkoutSessionService.nextRotationWorkoutDay(
+        let suggested = WorkoutSessionService.nextRotationWorkoutDay(
             from: splits,
             history: completedSessions
         )
+        // If the suggested routine is already active, preview the next routine in rotation after it.
+        if let active = activeSession,
+           let suggested,
+           active.sourceDayID == suggested.id {
+            let days = WorkoutSessionService.rotationDays(from: splits)
+            if days.count > 1,
+               let idx = days.firstIndex(where: { $0.id == suggested.id }) {
+                return days[(idx + 1) % days.count]
+            }
+        }
+        return suggested
     }
 
     private var lastCompletedInRotation: (day: WorkoutDay, completedAt: Date)? {
@@ -89,7 +100,7 @@ public struct TodayView: View {
             }
             .padding(.horizontal, IronlineTheme.spacingL)
             .padding(.top, IronlineTheme.spacingS)
-            .padding(.bottom, IronlineTheme.spacingXL)
+            .padding(.bottom, 96)
         }
         .background(IronlineTheme.background.ignoresSafeArea())
         .navigationTitle("Workout")
@@ -171,6 +182,7 @@ public struct TodayView: View {
                         HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                         onResumeActive(session)
                     }
+                    .accessibilityIdentifier("workout.resumeActive")
                     .padding(.top, 2)
                 }
             }
@@ -214,6 +226,7 @@ public struct TodayView: View {
                             HapticsManager.shared.buttonTap(enabled: preferences.hapticsEnabled)
                             onStartDay(day)
                         }
+                        .accessibilityIdentifier("workout.startNext")
                         .padding(.top, 2)
                     } else {
                         SecondaryActionButton("Start \(day.name) Instead", icon: "play.fill") {
@@ -269,6 +282,7 @@ public struct TodayView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.skipRotation")
                 }
 
                 if let repeatable = repeatableDay {
@@ -285,6 +299,7 @@ public struct TodayView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("workout.skipRotation")
                 }
 
                 Spacer(minLength: 0)
@@ -364,6 +379,7 @@ public struct TodayView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isUpNext ? "\(day.name), Up Next" : day.name)
+                .accessibilityIdentifier("workout.routine.\(day.name)")
 
                 if index < days.count - 1 {
                     HairlineDivider()
